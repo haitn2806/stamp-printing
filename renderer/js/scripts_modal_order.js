@@ -12,6 +12,39 @@
     showFormLoading(); // dùng overlay hiện có
   }
 
+
+  function showBigQtyAlert(message) {
+  return new Promise((resolve) => {
+    const old = document.getElementById("qc-big-qty-warning");
+    if (old) old.remove();
+
+    const box = document.createElement("div");
+    box.id = "qc-big-qty-warning";
+
+    box.innerHTML = `
+      <div style="position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:999999;display:flex;align-items:center;justify-content:center;font-family:Arial,sans-serif;">
+        <div style="width:min(760px,94vw);background:#fff;border:6px solid #dc2626;border-radius:18px;padding:30px;box-shadow:0 24px 70px rgba(0,0,0,.4);text-align:center;">
+          <div style="font-size:64px;line-height:1;">⚠️</div>
+          <div style="margin-top:12px;font-size:30px;font-weight:900;color:#dc2626;">WARNING</div>
+          <div style="margin-top:18px;font-size:22px;line-height:1.8;color:#111827;white-space:pre-line;text-align:left;display:inline-block;max-width:680px;">
+            ${message || ""}
+          </div>
+          <button id="qc-big-qty-ok" style="margin-top:28px;padding:13px 38px;border:none;border-radius:10px;background:#dc2626;color:#fff;font-size:18px;font-weight:800;cursor:pointer;">
+            OK
+          </button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(box);
+
+    document.getElementById("qc-big-qty-ok")?.addEventListener("click", () => {
+      box.remove();
+      resolve();
+    });
+  });
+}
+
   function ensureRankBeforePrint() {
     const v = document.getElementById("RID_rankcolor")?.value?.trim();
     if (!v) {
@@ -29,6 +62,116 @@
     return s;
   }
 
+
+function showBigQtyConfirm(message) {
+  return new Promise((resolve) => {
+    const old = document.getElementById("qc-big-qty-warning");
+    if (old) old.remove();
+
+    const box = document.createElement("div");
+    box.id = "qc-big-qty-warning";
+
+ const displayMessage = message || "";
+const cancelText = ti("qc.qty_limit_cancel");
+const confirmText = ti("qc.qty_limit_confirm");
+
+    box.innerHTML = `
+      <div style="
+        position: fixed;
+        inset: 0;
+        background: rgba(0,0,0,0.55);
+        z-index: 999999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: Arial, sans-serif;
+      ">
+        <div style="
+          width: min(760px, 94vw);
+          background: #fff;
+          border: 6px solid #dc2626;
+          border-radius: 18px;
+          padding: 30px;
+          box-shadow: 0 24px 70px rgba(0,0,0,0.4);
+          text-align: center;
+        ">
+          <div style="font-size: 64px; line-height: 1;">⚠️</div>
+
+          <div style="
+            margin-top: 12px;
+            font-size: 30px;
+            font-weight: 900;
+            color: #dc2626;
+          ">
+            ${ti("warning") === "warning" ? "WARNING" : ti("warning")}
+          </div>
+
+          <div style="
+            margin-top: 18px;
+            font-size: 22px;
+            line-height: 1.8;
+            color: #111827;
+            white-space: pre-line;
+            text-align: left;
+            display: inline-block;
+            max-width: 680px;
+          ">
+            ${displayMessage}
+          </div>
+
+          <div style="
+            display: flex;
+            gap: 14px;
+            justify-content: center;
+            margin-top: 28px;
+            flex-wrap: wrap;
+          ">
+            <button id="qc-big-qty-cancel" style="
+              padding: 13px 28px;
+              border: 2px solid #9ca3af;
+              border-radius: 10px;
+              background: #fff;
+              color: #374151;
+              font-size: 18px;
+              font-weight: 700;
+              cursor: pointer;
+            ">
+            ${cancelText === "qc.qty_limit_cancel" ? "Cancel" : cancelText}
+            </button>
+
+            <button id="qc-big-qty-ok" style="
+              padding: 13px 28px;
+              border: none;
+              border-radius: 10px;
+              background: #dc2626;
+              color: #fff;
+              font-size: 18px;
+              font-weight: 800;
+              cursor: pointer;
+            ">
+             ${confirmText === "qc.qty_limit_confirm" ? "I understand, save anyway" : confirmText}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(box);
+
+    const close = (result) => {
+      box.remove();
+      resolve(result);
+    };
+
+    document
+      .getElementById("qc-big-qty-ok")
+      ?.addEventListener("click", () => close(true));
+
+    document
+      .getElementById("qc-big-qty-cancel")
+      ?.addEventListener("click", () => close(false));
+  });
+}
   function resetRIDForm() {
     for (let i = 1; i <= 14; i++) {
       const el = document.getElementById(`RID_qty${i}`);
@@ -40,6 +183,8 @@
 
     const total = document.getElementById("preview-total");
     if (total) total.textContent = "0.0";
+
+
 
     hasUnsavedRID = false;
   }
@@ -744,6 +889,8 @@ async function getFreshInspectionTotal(riNo) {
 function getAllowedInspectionQty() {
   const poQty = getRMPOQty();
 
+  console.log(poQty,'poQty')
+
   if (poQty <= 0) {
     return {
       ok: false,
@@ -760,7 +907,12 @@ function getAllowedInspectionQty() {
   };
 }
 
-async function canSaveRIDWithinPOQtyLimit(riNo) {
+async function confirmSaveRIDWithinPOQtyLimit(riNo) {
+    const allowOverQty = document.getElementById("RI_allow_over_qty")?.checked;
+
+  if (allowOverQty) {
+    return true;
+  }
   const limit = getAllowedInspectionQty();
 
   if (!limit.ok) {
@@ -771,54 +923,34 @@ async function canSaveRIDWithinPOQtyLimit(riNo) {
   const savedTotal = await getFreshInspectionTotal(riNo);
   const draftQty = getRIDDraftQty();
 
-  // Khi sửa lại một RID cũ, cần trừ số lượng gốc của RID đó để tránh bị cộng đôi
+  // Khi sửa RID cũ, trừ số lượng gốc để không bị cộng đôi
   const originalCurrentRIDQty = num(window.__CURRENT_RID_ORIGINAL_QTY__ || 0);
 
   const totalAfterSave = savedTotal - originalCurrentRIDQty + draftQty;
 
-  if (totalAfterSave > limit.maxAllowed) {
-    const overQty = totalAfterSave - limit.maxAllowed;
-
-const msg = ti("qc.qty_limit_exceeded", {
-  total: totalAfterSave.toFixed(2),
-  max: limit.maxAllowed.toFixed(2),
-  po: limit.poQty.toFixed(2),
-  over: overQty.toFixed(2),
-});
-
-showToastWarning(
-  msg === "qc.qty_limit_exceeded"
-    ? `⚠️ Cannot save label. Total inspected quantity after saving is ${totalAfterSave.toFixed(2)}, exceeding the allowed limit ${limit.maxAllowed.toFixed(2)} (RM_po_qty ${limit.poQty.toFixed(2)} + 1%). Exceeded by ${overQty.toFixed(2)}.`
-    : msg
-);
-
-    return false;
+  // Không vượt thì cho lưu luôn
+  if (totalAfterSave <= limit.maxAllowed) {
+    return true;
   }
 
-  return true;
+  const overQty = totalAfterSave - limit.maxAllowed;
+
+  const msg = ti("qc.qty_limit_exceeded", {
+    total: totalAfterSave.toFixed(2),
+    max: limit.maxAllowed.toFixed(2),
+    po: limit.poQty.toFixed(2),
+    over: overQty.toFixed(2),
+  });
+
+  const finalMsg =
+    msg === "qc.qty_limit_exceeded"
+      ? `⚠️ Cannot save label. Total inspected quantity after saving is ${totalAfterSave.toFixed(2)}, exceeding the allowed limit ${limit.maxAllowed.toFixed(2)} (RM_po_qty ${limit.poQty.toFixed(2)} + 1%). Exceeded by ${overQty.toFixed(2)}.`
+      : msg;
+
+await showBigQtyAlert(finalMsg);
+return false;
 }
 
-async function canCreateMoreRID(riNo) {
-  const limit = getAllowedInspectionQty();
-
-  if (!limit.ok) {
-    showToastWarning(limit.message);
-    return false;
-  }
-
-  const savedTotal = await getFreshInspectionTotal(riNo);
-
-  if (savedTotal >= limit.maxAllowed) {
-    showToastWarning(
-      `⚠️ Đã đạt giới hạn kiểm hàng. Tổng đã kiểm ${savedTotal.toFixed(2)} / ` +
-      `${limit.maxAllowed.toFixed(2)}. Không thể tạo thêm tem.`
-    );
-
-    return false;
-  }
-
-  return true;
-}
 
   // ===== Electron: saveRID (thay fetch generate + save + reload detail) =====
   async function saveRID(event) {
@@ -847,7 +979,6 @@ const saveBtn =
 
     const riNo = document.querySelector('[name="RI_no"]')?.value?.trim() || "";
     const ridNo = getCurrentRID();
-
     if (!riNo) {
       window.Swal?.fire
         ? Swal.fire(
@@ -875,7 +1006,7 @@ const saveBtn =
       return;
     }
 // ✅ CHẶN VƯỢT RM_po_qty + 1%
-const canSave = await canSaveRIDWithinPOQtyLimit(riNo);
+const canSave = await confirmSaveRIDWithinPOQtyLimit(riNo);
 if (!canSave) return;
     // Nếu chưa có RID_no -> generate mới (Electron)
 let finalRID = ridNo;
@@ -1408,6 +1539,33 @@ clone.querySelectorAll("input").forEach((input) => {
     });
   }
 
+  async function warnCreateRIDOverPOQtyLimit(riNo) {
+      const allowOverQty = document.getElementById("RI_allow_over_qty")?.checked;
+
+  if (allowOverQty) {
+    return;
+  }
+  const limit = getAllowedInspectionQty();
+
+  if (!limit.ok) {
+    showToastWarning(limit.message);
+    return;
+  }
+
+  // const savedTotal = await getFreshInspectionTotal(riNo);
+
+  // if (savedTotal >= limit.maxAllowed) {
+  //   const overQty = savedTotal - limit.maxAllowed;
+
+  //   showBigQtyWarning({
+  //     total: savedTotal,
+  //     max: limit.maxAllowed,
+  //     po: limit.poQty,
+  //     over: Math.max(overQty, 0),
+  //   });
+  // }
+}
+
   async function createNewRID(event) {
     const riNo = document.querySelector('[name="RI_no"]')?.value?.trim() || "";
     if (!riNo) {
@@ -1417,12 +1575,7 @@ clone.querySelectorAll("input").forEach((input) => {
     }
 
      // ✅ CHẶN TẠO TEM MỚI KHI ĐÃ VƯỢT / ĐẠT RM_po_qty + 1%
-  const canCreate = await canCreateMoreRID(riNo);
-  if (!canCreate) {
-    window.__CREATING_NEW_RID__ = false;
-    return;
-  }
-
+await warnCreateRIDOverPOQtyLimit(riNo);
 
     if (hasDraftRID()) {
       showToastWarning(

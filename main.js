@@ -164,7 +164,30 @@ async function getSidebarInspections(rmType = 'A', limit = 500) {
       throw new Error('Invalid rmType: must be a string');
     }
 
-    const shouldSumInspectionQty = ['B', 'C'].includes(String(rmType || '').toUpperCase());
+    const normalizedRmType = String(rmType || '').toUpperCase();
+
+    const shouldSumInspectionDetQty = ['B', 'C' ,'D'].includes(normalizedRmType);
+    const shouldSumInspectionMainQty = ['A'].includes(normalizedRmType);
+
+    let totalInspectionQtyExpression = `CAST(0 AS DECIMAL(18,2))`;
+
+    if (shouldSumInspectionMainQty) {
+      totalInspectionQtyExpression = `
+        (
+          ISNULL(m.RI_A_qty, 0) +
+          ISNULL(m.RI_B_qty, 0) +
+          ISNULL(m.RI_C_qty, 0) +
+          ISNULL(m.RI_D_qty, 0) +
+          ISNULL(m.RI_E_qty, 0) +
+          ISNULL(m.RI_F_qty, 0) +
+          ISNULL(m.RI_R_qty, 0)
+        )
+      `;
+    }
+
+    if (shouldSumInspectionDetQty) {
+      totalInspectionQtyExpression = `ISNULL(d.total_inspection_qty, 0)`;
+    }
 
     let query = `
       SELECT TOP (@limit)
@@ -175,10 +198,10 @@ async function getSidebarInspections(rmType = 'A', limit = 500) {
         m.RI_date,
         m.created,
         ISNULL(m.RM_po_qty, 0) AS RM_po_qty,
-        ${shouldSumInspectionQty ? `ISNULL(d.total_inspection_qty, 0)` : `CAST(0 AS DECIMAL(18,2))`} AS total_inspection_qty
+        ${totalInspectionQtyExpression} AS total_inspection_qty
       FROM DV_DATA_LAKE.dbo.dv_RM_inspection m
       ${
-        shouldSumInspectionQty
+        shouldSumInspectionDetQty
           ? `
       LEFT JOIN (
         SELECT
@@ -194,8 +217,8 @@ async function getSidebarInspections(rmType = 'A', limit = 500) {
       WHERE m.isactive = 'Y'
     `;
 
-    if (rmType) {
-      query += ` AND m.RM_type = @rmType`;
+    if (normalizedRmType) {
+      query += ` AND UPPER(m.RM_type) = @rmType`;
     }
 
     query += ` ORDER BY m.created DESC`;
@@ -203,8 +226,8 @@ async function getSidebarInspections(rmType = 'A', limit = 500) {
     const request = pool.request()
       .input('limit', sql.Int, Number(limit) || 500);
 
-    if (rmType) {
-      request.input('rmType', sql.NVarChar, rmType);
+    if (normalizedRmType) {
+      request.input('rmType', sql.NVarChar, normalizedRmType);
     }
 
     const result = await request.query(query);
@@ -215,7 +238,6 @@ async function getSidebarInspections(rmType = 'A', limit = 500) {
     throw err;
   }
 }
-
 
 
 
@@ -3126,4 +3148,29 @@ ipcMain.handle('kb:getPurchaseSizeRun', async (event, { po_list, mat_code }) => 
     success: true,
     sizes
   };
+});
+
+ipcMain.handle('kb:getRidTotalQtyByRiNo', async (e, { ri_no }) => {
+  try {
+    if (!ri_no) throw new Error('Missing ri_no');
+
+    const pool = await getMainDb();
+
+    const rs = await pool.request()
+      .input('ri_no', sql.NVarChar, ri_no)
+      .query(`
+        SELECT ISNULL(SUM(RID_qty), 0) AS total_qty
+        FROM DV_DATA_LAKE.dbo.dv_RM_inspectiondet
+        WHERE RI_no = @ri_no
+          AND isactive = 'Y'
+      `);
+
+    return {
+      success: true,
+      total_qty: Number(rs.recordset?.[0]?.total_qty || 0)
+    };
+  } catch (err) {
+    console.error('[kb:getRidTotalQtyByRiNo]', err);
+    return { success: false, total_qty: 0, message: err.message };
+  }
 });

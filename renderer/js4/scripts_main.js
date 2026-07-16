@@ -738,12 +738,15 @@ async function loadSidebarInspections(rmType = 'D') {
 
 function renderSidebarTable(data) {
   const tbody = document.getElementById('sidebar-inspection-table');
+  
   if (!tbody) return;
+
+  
 
   if (!data.length) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="7" class="text-center p-2 text-gray-500">
+        <td colspan="9" class="text-center p-2 text-gray-500">
           Không có dữ liệu
         </td>
       </tr>`;
@@ -751,6 +754,19 @@ function renderSidebarTable(data) {
   }
 
   tbody.innerHTML = data.map(row => {
+
+const poQty = Number(row.RM_po_qty || 0);
+const checkedQty = Number(row.total_inspection_qty || 0);
+
+const poQtyText = poQty.toLocaleString('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+
+const checkedQtyText = checkedQty.toLocaleString('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
 const created = fmtYMDSlash(row.created);
     const riDate  = fmtYMDSlash(row.RI_date);
 const po = String(row.ERP_po_no || '').toUpperCase();
@@ -770,7 +786,17 @@ const esc = s => String(s).replace(/[&<>"']/g, m => ({
         <td class="px-2 py-1">${row.RI_vend_name || ''}</td>
         <td class="px-2 py-1">${row.RI_mat_code || ''}</td>
         <td class="px-2 py-1">${riDate}</td>
+  <td class="sidebar-poqty-cell">
+      <span class="sidebar-qty-pill sidebar-poqty-pill">
+        ${poQtyText}
+      </span>
+    </td>
 
+    <td class="sidebar-checkedqty-cell">
+      <span class="sidebar-qty-pill sidebar-checkedqty-pill">
+        ${checkedQtyText}
+      </span>
+    </td>
         <!-- ✅ ACTION: DELETE ICON -->
         <td class="px-2 py-1 text-center">
           <button

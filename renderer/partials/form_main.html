@@ -1587,8 +1587,12 @@
   id="container-qty"
 />
                 </div>
+             
+
               </div>
+              
             </div>
+
           </div>
 
           <!-- 2 Material Info -->
@@ -1680,25 +1684,31 @@ class="select-ui"                >
                 />
               </div>
 
-              <div class="xl:col-span-1">
-                <label class="mb-1.5 block text-sm font-medium text-gray-700" data-i18n="material.old_code"
-                  >Material old code</label
-                >
-                <input
-                  type="text"
-                  id="mat_oldcode"
-                  name="RI_mat_oldcode"
-                  class="block w-full h-11 md:h-12 rounded-xl border border-gray-200 bg-slate-100 text-slate-600 cursor-not-allowed px-3 py-2 text-base shadow-sm"
-                />
-              </div>
+<div class="xl:col-span-1 min-w-[120px]">
+  <label class="mb-1.5 block text-sm font-medium text-gray-700" data-i18n="material.old_code">
+    Material old code
+  </label>
+  <input
+    type="text"
+    id="mat_oldcode"
+    name="RI_mat_oldcode"
+    class="block w-full h-11 md:h-12 rounded-xl border border-gray-200 bg-slate-100 text-slate-600 cursor-not-allowed px-3 py-2 text-base shadow-sm"
+  />
+</div>
 
-              <div class="xl:col-span-1 flex items-end">
-                <label class="fix-toggle">
-  <input type="checkbox" name="RI_ischanged" />
-  <span class="fix-slider"></span>
-  <span class="fix-label" data-i18n="fix">Fix</span>
-</label>
-              </div>
+<div class="xl:col-span-3 flex items-end gap-3 flex-wrap">
+  <label class="fix-toggle">
+    <input type="checkbox" name="RI_ischanged" />
+    <span class="fix-slider"></span>
+    <span class="fix-label" data-i18n="fix">Fix</span>
+  </label>
+
+  <label class="fix-toggle">
+    <input type="checkbox" name="RI_allow_over_qty" id="RI_allow_over_qty" />
+    <span class="fix-slider"></span>
+    <span class="fix-label" data-i18n="compensation">Compensation</span>
+  </label>
+</div>
             </div>
 
             <div class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">

@@ -637,12 +637,15 @@ async function loadSidebarInspections(rmType = 'A') {
 
 function renderSidebarTable(data) {
   const tbody = document.getElementById('sidebar-inspection-table');
+  
   if (!tbody) return;
+
+  
 
   if (!data.length) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="7" class="text-center p-2 text-gray-500">
+        <td colspan="9" class="text-center p-2 text-gray-500">
           Không có dữ liệu
         </td>
       </tr>`;
@@ -650,7 +653,20 @@ function renderSidebarTable(data) {
   }
 
   tbody.innerHTML = data.map(row => {
-    const created = fmtYMDSlash(row.created);
+
+const poQty = Number(row.RM_po_qty || 0);
+const checkedQty = Number(row.total_inspection_qty || 0);
+
+const poQtyText = poQty.toLocaleString('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+
+const checkedQtyText = checkedQty.toLocaleString('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+const created = fmtYMDSlash(row.created);
     const riDate  = fmtYMDSlash(row.RI_date);
 const po = String(row.ERP_po_no || '').toUpperCase();
 const esc = s => String(s).replace(/[&<>"']/g, m => ({
@@ -660,7 +676,7 @@ const esc = s => String(s).replace(/[&<>"']/g, m => ({
       <tr class="hover:bg-blue-50 cursor-pointer">
         <td class="px-2 py-1">${created}</td>
         <td class="px-2 py-1 font-medium">${String(row.RI_no || '').toUpperCase()}</td>
-        <td class="px-2 py-1">
+<td class="px-2 py-1">
   <div class="po-cell max-w-[140px] truncate cursor-pointer"
        data-fullpo="${esc(po)}">
     ${po}
@@ -669,14 +685,24 @@ const esc = s => String(s).replace(/[&<>"']/g, m => ({
         <td class="px-2 py-1">${row.RI_vend_name || ''}</td>
         <td class="px-2 py-1">${row.RI_mat_code || ''}</td>
         <td class="px-2 py-1">${riDate}</td>
+  <td class="sidebar-poqty-cell">
+      <span class="sidebar-qty-pill sidebar-poqty-pill">
+        ${poQtyText}
+      </span>
+    </td>
 
+    <td class="sidebar-checkedqty-cell">
+      <span class="sidebar-qty-pill sidebar-checkedqty-pill">
+        ${checkedQtyText}
+      </span>
+    </td>
         <!-- ✅ ACTION: DELETE ICON -->
         <td class="px-2 py-1 text-center">
           <button
             type="button"
             class="btn-delete-row"
             data-del="${row.RI_no}"
-            title="confirmBox"
+            title="Xóa biên bản"
           >
             <svg xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"
@@ -706,6 +732,7 @@ const esc = s => String(s).replace(/[&<>"']/g, m => ({
       confirmDelete?.(ri);
     });
   });
+
   const tip = document.getElementById('po-tooltip');
 
 tbody.querySelectorAll('.po-cell').forEach(el => {
@@ -732,7 +759,6 @@ tbody.querySelectorAll('.po-cell').forEach(el => {
     tip.style.display = 'block';
   });
 });
-
 }
 
 
@@ -1066,7 +1092,11 @@ window.bindSidebarEvents = bindSidebarEvents;
 //   bindSidebarEvents();
 // });
 
-
+document.addEventListener("change", (e) => {
+  if (e.target?.id === "RI_allow_over_qty" && e.target.checked) {
+    showToastWarning("⚠️ Đã bật chế độ cho phép lưu vượt RM_po_qty + 1%");
+  }
+});
 
 
 
@@ -2736,7 +2766,7 @@ btn.classList.remove("opacity-60","pointer-events-none");
     }
   });
 
-  
+
 
 
 })();

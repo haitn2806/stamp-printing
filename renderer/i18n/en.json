@@ -172,8 +172,10 @@
   "procurement_quantity":"Procurement Quantity",
   "total_purchase_quantity":"Total purchase Quantity",
   "total_inspected_quantity":"Total Inspected Quantity",
-  "qc.qty_limit_exceeded":
-      "⚠️ Cannot save label. Total inspected quantity after saving is {{total}}, exceeding the allowed limit {{max}} (RM_po_qty {{po}} + 1%). Exceeded by {{over}}."
+ "qc.qty_limit_exceeded": "⚠️ Cannot save label.\nTotal inspected quantity after saving is {{total}}\nExceeding the allowed limit {{max}} (RM_po_qty {{po}} + 1%)",
+"qc.qty_limit_cancel": "Cancel, do not save",
+"qc.qty_limit_confirm": "I understand, save anyway",
+"compensation": "compensation"
 
 
 }

@@ -82,8 +82,8 @@
   "quantity.supplier": "Số lượng nhà cung cấp",
   "quantity.container": "Số lượng container",
 
-  "fix": "Đã xử lý",
-  "fixed": "Đã xử lý",
+  "fix": "Xử lý",
+  "fixed": "Xử lý",
   "material":"Vật liệu",
   "Brand":"Thương hiệu",
     "color":"Màu sắc",
@@ -170,8 +170,11 @@
   "inspection_quantity":"SL hàng kiểm",
   "procurement_quantity":"SL mua",
   "total_purchase_quantity":"Tổng SL mua:",
-  "total_inspected_quantity":"Tổng SL kiểm hàng:"
-
+  "total_inspected_quantity":"Tổng SL kiểm hàng:",
+"qc.qty_limit_exceeded": "⚠️ Cảnh báo vượt giới hạn 1%.\nTổng số lượng kiểm sau khi lưu là {{total}}\nVượt quá giới hạn cho phép {{max}} (RM_po_qty {{po}} + 1%).\nVượt {{over}}.",
+"qc.qty_limit_cancel": "Hủy, không lưu",
+"qc.qty_limit_confirm": "Tôi đã hiểu, vẫn lưu",
+"compensation": "Bù"
 
 
 }
