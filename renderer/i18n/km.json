@@ -168,6 +168,7 @@
   "inspection_quantity":"Iចំនួនត្រួតពិនិត្យទំនិញ",
   "procurement_quantity":"បរិមាណទិញ",
   "total_purchase_quantity":"បរិមាណទិញសរុប៖",
-  "total_inspected_quantity":"ចំនួនត្រួតពិនិត្យទំនិញសរុប៖"
+  "total_inspected_quantity":"ចំនួនត្រួតពិនិត្យទំនិញសរុប៖",
+  "compensation": "compensation"
 
 }

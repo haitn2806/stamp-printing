@@ -1,6 +1,6 @@
 {
   "name": "inspection-warehouse",
-  "version": "1.4.8",
+  "version": "1.5.3",
   "main": "main.js",
   "author": "阿海",
   "type": "commonjs",
@@ -35,7 +35,7 @@
     "from": "./renderer/assets/templates",
     "to": "./renderer/assets/templates"
   }
-    ],
+    ], 
     "files": [
       "main.js",
       "preload.js",

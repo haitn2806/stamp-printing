@@ -112,7 +112,9 @@ exportExcel: (payload) =>
   getVersion: () => ipcRenderer.invoke("app:get-version"),
  openSoleExcelTemplate: (payload) => ipcRenderer.invoke("excel:open-sole-template", payload),
 saveExcelAs: (sourcePath) => ipcRenderer.invoke("excel:save-as", sourcePath),
-getPurchaseSizeRun: (payload) => ipcRenderer.invoke('kb:getPurchaseSizeRun', payload)
+getPurchaseSizeRun: (payload) => ipcRenderer.invoke('kb:getPurchaseSizeRun', payload),
+getRidTotalQtyByRiNo: (payload) =>
+  ipcRenderer.invoke('kb:getRidTotalQtyByRiNo', payload),
   //tem QC
 });
 

@@ -18,6 +18,24 @@ function ti(key, params = {}) {
   });
   return s;
 }
+function getCurrentLabelQty() {
+  let total = 0;
+
+  for (let i = 1; i <= 14; i++) {
+    const v = parseFloat(document.getElementById(`RID_qty${i}`)?.value || 0);
+    if (!isNaN(v)) total += v;
+  }
+
+  return total;
+}
+
+function getPOCQty() {
+  const v = parseFloat(
+    document.querySelector('[name="RM_po_qty"]')?.value || 0
+  );
+
+  return isNaN(v) ? 0 : v;
+}
 
 
 function endPrintLoading() {
@@ -695,6 +713,36 @@ if (footer) {
         : showToastWarning("Tem QC chưa có số lượng");
       return;
     }
+const currentLabelQty = getCurrentLabelQty();
+const pocQty = getPOCQty();
+
+if (pocQty > 0) {
+  const maxAllowed = pocQty * 1.01;
+
+  const totalRs = await window.kbAPI.getRidTotalQtyByRiNo({ ri_no: riNo });
+  const existingTotal = Number(totalRs?.total_qty || 0);
+
+  const totalAfterSave = existingTotal + currentLabelQty;
+
+  if (totalAfterSave > maxAllowed) {
+    const ok = await confirmBox({
+      title: "⚠️ Vượt số lượng POC",
+      message:
+        `Tổng RID_qty active sẽ vượt quá POC cho phép 1%.\n\n` +
+        `POC: ${pocQty.toFixed(2)}\n` +
+        `Được phép tối đa: ${maxAllowed.toFixed(2)}\n` +
+        `Đã lưu trong RID active: ${existingTotal.toFixed(2)}\n` +
+        `Tem hiện tại: ${currentLabelQty.toFixed(2)}\n` +
+        `Tổng sau khi lưu: ${totalAfterSave.toFixed(2)}\n\n` +
+        `Bạn có muốn vẫn lưu không?`,
+      okText: "Vẫn lưu",
+      cancelText: "Hủy",
+      danger: true,
+    });
+
+    if (!ok) return;
+  }
+}
 
     // Nếu chưa có RID_no -> generate mới (Electron)
   let finalRID = ridNo;

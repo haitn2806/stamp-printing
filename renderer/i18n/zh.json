@@ -169,7 +169,9 @@
   "procurement_quantity":"採購數量",
   "total_purchase_quantity":"采购数量合计:",
   "total_inspected_quantity":"验货数量合计:",
-  "qc.qty_limit_exceeded":
-      "⚠️ 無法儲存標籤。儲存後檢驗總數為 {{total}}，超過允許上限 {{max}}（RM_po_qty {{po}} + 1%）。超出 {{over}}。"
+ "qc.qty_limit_exceeded": "⚠️ 無法儲存標籤。\n儲存後檢驗總數為 {{total}}\n超過允許上限 {{max}}（RM_po_qty {{po}} + 1%）",
+"qc.qty_limit_cancel": "取消，不儲存",
+"qc.qty_limit_confirm": "我已了解，仍然儲存",
+"compensation": "补数"
   
 }

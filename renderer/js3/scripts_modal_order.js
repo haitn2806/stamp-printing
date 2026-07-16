@@ -19,6 +19,25 @@ function ti(key, params = {}) {
   return s;
 }
 
+function getCurrentLabelQty() {
+  let total = 0;
+
+  for (let i = 1; i <= 14; i++) {
+    const v = parseFloat(document.getElementById(`RID_qty${i}`)?.value || 0);
+    if (!isNaN(v)) total += v;
+  }
+
+  return total;
+}
+
+function getPOCQty() {
+  const v = parseFloat(
+    document.querySelector('[name="RM_po_qty"]')?.value || 0
+  );
+
+  return isNaN(v) ? 0 : v;
+}
+
 
 function endPrintLoading() {
   __PRINT_LOADING_DEPTH__ = Math.max(0, __PRINT_LOADING_DEPTH__ - 1);
@@ -46,21 +65,26 @@ function endPrintLoading() {
 };
 
 const QC_FIT_SCRIPT = `
-  function fitOne(el, min=6){
+  function fitOne(el, min=8){
     if(!el) return;
     const cell = el.closest('.cell') || el.parentElement;
     if(!cell) return;
 
     let fontSize = parseFloat(getComputedStyle(el).fontSize) || 14;
-    const maxH = cell.getBoundingClientRect().height;
+    const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || fontSize * 1.2;
+    const maxH = lineHeight * 2; // tối đa 2 dòng
     const maxW = cell.getBoundingClientRect().width;
     if(!maxH || !maxW) return;
 
     const oldAlign = cell.style.alignItems;
-    cell.style.alignItems = 'flex-start';
+    cell.style.alignItems = 'center';
 
-    el.style.whiteSpace = 'nowrap';
-    el.style.display = 'block';
+    el.style.whiteSpace = 'normal';
+    el.style.wordBreak = 'break-word';
+    el.style.display = 'flex';
+el.style.alignItems = 'center';
+el.style.justifyContent = 'center';
+el.style.textAlign = 'center';
     el.style.minWidth = '0';
     el.style.overflow = 'hidden';
 
@@ -73,7 +97,7 @@ const QC_FIT_SCRIPT = `
 
   function runFit(){
     document.querySelectorAll('.fit-matname').forEach(el => fitOne(el, 12));
-    document.querySelectorAll('.fit-color').forEach(el => fitOne(el, 6));
+    document.querySelectorAll('.fit-color').forEach(el => fitOne(el, 8));
   }
 
   const raf2 = () => requestAnimationFrame(() => requestAnimationFrame(runFit));
@@ -695,6 +719,38 @@ if (footer) {
         : showToastWarning("Tem QC chưa có số lượng");
       return;
     }
+
+
+    const currentLabelQty = getCurrentLabelQty();
+const pocQty = getPOCQty();
+
+if (pocQty > 0) {
+  const maxAllowed = pocQty * 1.01;
+
+  const totalRs = await window.kbAPI.getRidTotalQtyByRiNo({ ri_no: riNo });
+  const existingTotal = Number(totalRs?.total_qty || 0);
+
+  const totalAfterSave = existingTotal + currentLabelQty;
+
+  if (totalAfterSave > maxAllowed) {
+    const ok = await confirmBox({
+      title: "⚠️ Vượt số lượng POC",
+      message:
+        `Tổng RID_qty active sẽ vượt quá POC cho phép 1%.\n\n` +
+        `POC: ${pocQty.toFixed(2)}\n` +
+        `Được phép tối đa: ${maxAllowed.toFixed(2)}\n` +
+        `Đã lưu trong RID active: ${existingTotal.toFixed(2)}\n` +
+        `Tem hiện tại: ${currentLabelQty.toFixed(2)}\n` +
+        `Tổng sau khi lưu: ${totalAfterSave.toFixed(2)}\n\n` +
+        `Bạn có muốn vẫn lưu không?`,
+      okText: "Vẫn lưu",
+      cancelText: "Hủy",
+      danger: true,
+    });
+
+    if (!ok) return;
+  }
+}
 
     // Nếu chưa có RID_no -> generate mới (Electron)
   let finalRID = ridNo;
