@@ -15,19 +15,320 @@ function ti(key, params = {}) {
   GL4: 'KHRU'
 };
 
+const DEFECT_ROWS = [
+  {
+    qtyId: "colorQty",
+    rateId: "colorRate"
+  },
+  {
+    qtyId: "gradingqty",
+    rateId: "gradingRate"
+  },
+  {
+    qtyId: "characterQty",
+    rateId: "characterRate"
+  },
+  {
+    qtyId: "otherQty",
+    rateId: "otherRate"
+  }
+];
+
+const CATEGORY_FIELD_BY_RM_TYPE = {
+  A: 'iwha',
+  B: 'iwhb',
+  C: 'iwhc',
+  D: 'iwhd'
+};
+
+async function loadInspectionCategories(rmType, selectedValue = '') {
+  const select = document.getElementById('category-select');
+  if (!select) return;
+
+  const type = String(rmType || '').toUpperCase();
+  if (!CATEGORY_FIELD_BY_RM_TYPE[type]) return;
+
+  const ctx = await window.kbAPI.getAppContext?.();
+  const lang = localStorage.getItem('app_lang') || ctx?.lang || 'en';
+  const rows = await window.kbAPI.getInspectionCategories({ rmType: type, lang });
+
+  select.replaceChildren(new Option('--', ''));
+  (rows || []).forEach(row => {
+    const option = new Option(row.label, row.value);
+    option.dataset.labelEn = row.labelEn || row.label || '';
+    select.add(option);
+  });
+
+  select.value = selectedValue || '';
+}
+
+function normalizeCategoryMatchText(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim();
+}
+
+function autoSelectInspectionCategory() {
+  const select = document.getElementById('category-select');
+  const materialName = document.getElementById('RI_mat_ename')?.value || '';
+  if (!select || select.value || !materialName.trim()) return '';
+
+  const normalizedMaterialName = normalizeCategoryMatchText(materialName);
+  const materialTokens = new Set(normalizedMaterialName.split(/\s+/).filter(Boolean));
+
+  // Explicit business rule: material names containing SOFTEE are categorized as Suede.
+  if (materialTokens.has('SOFTEE')) {
+    const suedeOption = Array.from(select.options).find(option => {
+      if (!option.value) return false;
+      const searchable = normalizeCategoryMatchText(
+        `${option.dataset.labelEn || ''} ${option.value}`
+      );
+      return searchable.split(/\s+/).includes('SUEDE');
+    });
+
+    if (suedeOption) {
+      select.value = suedeOption.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return suedeOption.value;
+    }
+  }
+
+  const ignoredWords = new Set(['A', 'AN', 'THE', 'FOR', 'OF', 'AND', 'MATERIAL', 'MATERIALS', 'ETC']);
+  let bestOption = null;
+  let bestScore = 0;
+
+  for (const option of select.options) {
+    if (!option.value) continue;
+
+    // Use English DB label for matching, even if the visible option is Vietnamese.
+    // Fall back to the reference code if an English label is unavailable.
+    const englishLabel = option.dataset.labelEn ||
+      option.value.replace(/^IWH[A-D]?_/i, '').replace(/_/g, ' ');
+    const categoryTokens = normalizeCategoryMatchText(englishLabel)
+      .split(/\s+/)
+      .filter(token => token && !ignoredWords.has(token));
+    if (!categoryTokens.length) continue;
+
+    const matchedCount = categoryTokens.filter(token => materialTokens.has(token)).length;
+    if (!matchedCount) continue;
+
+    // Prefer categories whose English name shares more distinctive words with the material name.
+    const score = matchedCount / categoryTokens.length + (matchedCount === categoryTokens.length ? 0.35 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestOption = option;
+    }
+  }
+
+  if (bestOption && bestScore >= 0.45) {
+    select.value = bestOption.value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return bestOption.value;
+  }
+
+  return '';
+}
+
+function initInspectionCategoryDropdown() {
+  const rmTypeInput = document.getElementById('rm-type-field');
+  const categorySelect = document.getElementById('category-select');
+  if (!rmTypeInput || !categorySelect || rmTypeInput.dataset.categoryBound === '1') return;
+
+  rmTypeInput.dataset.categoryBound = '1';
+  rmTypeInput.addEventListener('change', async () => {
+    await loadInspectionCategories(rmTypeInput.value, '');
+    autoSelectInspectionCategory();
+  });
+
+  // Load the default list when the form opens; this does not overwrite a manually selected category.
+  return loadInspectionCategories(rmTypeInput.value || 'A').then(() => {
+    autoSelectInspectionCategory();
+  });
+}
+
+function getPositiveNumber(value) {
+  const number = Number.parseFloat(value);
+
+  return Number.isFinite(number) && number >= 0
+    ? number
+    : 0;
+}
+
+function getTotalInspectedQuantity() {
+  const grades = ["A", "B", "C", "D", "E", "F"];
+
+  const usableQty = grades.reduce((total, grade) => {
+    const input = document.querySelector(
+      `input[name="RI_${grade}_qty"]`
+    );
+
+    return total + getPositiveNumber(input?.value);
+  }, 0);
+
+  const rejectQty = getPositiveNumber(
+    document.querySelector(
+      'input[name="RI_R_qty"]'
+    )?.value
+  );
+
+  return usableQty + rejectQty;
+}
+
+function updateDefectTable() {
+  const rejectQty = getPositiveNumber(
+    document.querySelector('input[name="RI_R_qty"]')?.value
+  );
+
+  let allocatedQty = 0;
+  let totalRate = 0;
+
+  DEFECT_ROWS.forEach(row => {
+    const qty = getPositiveNumber(
+      document.getElementById(row.qtyId)?.value
+    );
+
+    allocatedQty += qty;
+
+    const rate = rejectQty > 0
+      ? qty * 100 / rejectQty
+      : 0;
+
+    totalRate += rate;
+
+    const rateElement =
+      document.getElementById(row.rateId);
+
+    if (rateElement) {
+      rateElement.textContent =
+        `${rate.toFixed(2)}%`;
+    }
+  });
+
+  const totalDefectElement =
+    document.getElementById("totalDefect");
+
+  if (totalDefectElement) {
+    totalDefectElement.textContent =
+      rejectQty.toFixed(2);
+  }
+
+  // Tá»•ng % cá»§a 4 dĂ²ng
+  const totalRateElement =
+    document.getElementById("totalDefectRate");
+
+  if (totalRateElement) {
+    totalRateElement.textContent =
+      `${totalRate.toFixed(2)}%`;
+  }
+
+  const difference =
+    rejectQty - allocatedQty;
+
+  const isValid =
+    Math.abs(difference) < 0.005;
+
+  const statusElement =
+    document.getElementById(
+      "defectAllocationStatus"
+    );
+
+  if (statusElement) {
+    statusElement.classList.remove(
+      "text-emerald-700",
+      "text-amber-700",
+      "text-red-700"
+    );
+
+    if (rejectQty === 0 && allocatedQty === 0) {
+      statusElement.textContent = "";
+    } else if (isValid) {
+      statusElement.textContent = ""
+        // `OK ${allocatedQty.toFixed(2)}`;
+
+      statusElement.classList.add(
+        "text-emerald-700"
+      );
+    } else if (difference > 0) {
+      statusElement.textContent =
+        `R_reject: ${difference.toFixed(2)}`;
+
+      statusElement.classList.add(
+        "text-amber-700"
+      );
+    } else {
+      statusElement.textContent =
+        `R_reject: ${Math.abs(difference).toFixed(2)}`;
+
+      statusElement.classList.add(
+        "text-red-700"
+      );
+    }
+  }
+
+  return {
+    rejectQty,
+    allocatedQty,
+    totalRate,
+    difference,
+    isValid
+  };
+}
+
+function bindDefectTableEvents() {
+  [
+    "colorQty",
+    "gradingqty",
+    "characterQty",
+    "otherQty"
+  ].forEach(id => {
+    document
+      .getElementById(id)
+      ?.addEventListener(
+        "input",
+        updateDefectTable
+      );
+  });
+
+  document
+    .querySelector('input[name="RI_R_qty"]')
+    ?.addEventListener(
+      "input",
+      updateDefectTable
+    );
+
+  document
+    .querySelectorAll(
+      '#grade-tbody input[name^="RI_"][name$="_qty"]'
+    )
+    .forEach(input => {
+      input.addEventListener(
+        "input",
+        updateDefectTable
+      );
+    });
+
+  updateDefectTable();
+}
+
+window.updateDefectTable =
+  updateDefectTable;
+
 function formatReleaseNotes(notes){
   if(!notes) return "<em>No release notes</em>";
 
-  // electron-updater có thể trả array
+  // electron-updater cĂ³ thá»ƒ tráº£ array
   if(Array.isArray(notes)){
-    return notes.map(n=>`<div>• ${n.note}</div>`).join("");
+    return notes.map(n=>`<div>â€¢ ${n.note}</div>`).join("");
   }
 
-  // string markdown thường
+  // string markdown thÆ°á»ng
   return String(notes)
     .replace(/\r?\n/g, "<br>")
     .replace(/^### (.*)$/gm, "<b>$1</b>")
-    .replace(/^- /gm, "• ");
+    .replace(/^- /gm, "â€¢ ");
 }
 
 function fmtYMDSlash(v){
@@ -49,7 +350,7 @@ async function renderUserFactory() {
     if (!el) return;
     if (!el2) return;
 
-    const name = FACTORY_NAME[f] || f || '—';
+    const name = FACTORY_NAME[f] || f || 'â€”';
 
 
     el.innerHTML = `<span>Factory ${name}</span>`;
@@ -81,11 +382,11 @@ function lockTC_PO() {
 }
 
 let materialData = [];
-let lastFetchKey = "";   // ✅ PHẢI CÓ
+let lastFetchKey = "";   // âœ… PHáº¢I CĂ“
 
   if (window.__INSPECTION_MAIN_INIT__) return;
   window.__INSPECTION_MAIN_INIT__ = true;
-  // cache serial theo từng phút
+  // cache serial theo tá»«ng phĂºt
 let riSerialCache = {
   minute: '',
   serial: 0
@@ -108,7 +409,7 @@ function formatNowMinute() {
 function generateRIbillCode() {
   const minute = formatNowMinute();
 
-  // sang phút mới → reset serial
+  // sang phĂºt má»›i â†’ reset serial
   if (riSerialCache.minute !== minute) {
     riSerialCache.minute = minute;
     riSerialCache.serial = 1;
@@ -117,7 +418,7 @@ function generateRIbillCode() {
   }
 
   if (riSerialCache.serial > 99) {
-    throw new Error('Đã vượt quá 99 mã trong cùng một phút');
+    throw new Error('ÄĂ£ vÆ°á»£t quĂ¡ 99 mĂ£ trong cĂ¹ng má»™t phĂºt');
   }
 
   return `RI${minute}${pad(riSerialCache.serial)}`;
@@ -126,7 +427,7 @@ function autoUpdateRI() {
   if (DETAIL_MODE) return;
 
   const riInput = document.getElementById('RI_no');
-  if (!riInput ) return; // 🔒 CHỐT
+  if (!riInput ) return; // đŸ”’ CHá»T
 
   try {
     riInput.value = generateRIbillCode();
@@ -139,7 +440,7 @@ if (window.__RI_AUTO_TIMER__) clearInterval(window.__RI_AUTO_TIMER__);
 window.__RI_AUTO_TIMER__ = setInterval(autoUpdateRI, 3000);
   // ========= Helpers =========
 window.dragEvent = window.dragEvent || function dragEvent(e) {
-  // stub để không crash
+  // stub Ä‘á»ƒ khĂ´ng crash
   // console.log('dragEvent stub', e?.type);
 };
   let DETAIL_MODE = false;
@@ -161,7 +462,7 @@ window.dragEvent = window.dragEvent || function dragEvent(e) {
 }
 
   function toastError(msg) {
-    // Nếu bạn chưa tích hợp Swal trong Electron thì dùng alert cho chắc
+    // Náº¿u báº¡n chÆ°a tĂ­ch há»£p Swal trong Electron thĂ¬ dĂ¹ng alert cho cháº¯c
     alert(msg);
   }
 const RI_ACTION_BUTTON_IDS = [
@@ -278,7 +579,7 @@ function updateTotalsAndPercent() {
   let usableSum = 0;
   let weightedSum = 0;
 
-  // 1️⃣ Tính tổng usable (A → F)
+  // 1ï¸âƒ£ TĂ­nh tá»•ng usable (A â†’ F)
   rows.forEach(r => {
     const qty =
       parseFloat(document.querySelector(`input[data-row="${r}"]`)?.value) || 0;
@@ -287,7 +588,7 @@ function updateTotalsAndPercent() {
 
   sumQtyEl.textContent = usableSum.toFixed(2);
 
-  // 2️⃣ Tính % và weighted cho A → F
+  // 2ï¸âƒ£ TĂ­nh % vĂ  weighted cho A â†’ F
   rows.forEach(r => {
     const qty =
       parseFloat(document.querySelector(`input[data-row="${r}"]`)?.value) || 0;
@@ -311,22 +612,23 @@ function updateTotalsAndPercent() {
 
   sumWeightedEl.textContent = weightedSum.toFixed(2);
 
-  // 3️⃣ Reject (R) – KHÔNG tính %, KHÔNG weighted
+  // 3ï¸âƒ£ Reject (R) â€“ KHĂ”NG tĂ­nh %, KHĂ”NG weighted
   const rQty = Number(
     document.querySelector(`input[name="RI_R_qty"]`)?.value || 0
   );
 
-  // 4️⃣ Total shipment = usable + reject
+  // 4ï¸âƒ£ Total shipment = usable + reject
   if (totalShipmentEl) {
     totalShipmentEl.textContent = (usableSum + rQty).toFixed(2);
   }
+  updateDefectTable?.();
 }
 
 
 
 
 
-// quan trọng: expose ra global cho inline handler / chỗ khác gọi được
+// quan trá»ng: expose ra global cho inline handler / chá»— khĂ¡c gá»i Ä‘Æ°á»£c
 window.updateTotalsAndPercent = updateTotalsAndPercent;
 
 
@@ -371,10 +673,10 @@ const oldMatCode = document.querySelector('[name="RI_mat_oldcode"]')?.value.trim
         return;
       }
         if (key === "color") {
-            // Cập nhật phần màu sắc với giá trị oldMatCode vẫn giữ lại
+            // Cáº­p nháº­t pháº§n mĂ u sáº¯c vá»›i giĂ¡ trá»‹ oldMatCode váº«n giá»¯ láº¡i
             const colorLabel = document.getElementById('preview-color-label');
             if (colorLabel) {
-                colorLabel.textContent = `${(lang === 'vi' ? 'Màu sắc' : (lang === 'km' ? 'ពណ៌' : '顏色'))}: (${oldMatCode})`;
+                colorLabel.textContent = `${(lang === 'vi' ? 'MĂ u sáº¯c' : (lang === 'km' ? 'á–ááŸŒ' : 'é¡è‰²'))}: (${oldMatCode})`;
             }
             return;
         }
@@ -422,21 +724,21 @@ function setRIButtonsEnabled(enabled) {
 
 
 function convertDateString(dateString) {
-  // Tạo đối tượng Date từ chuỗi ngày
+  // Táº¡o Ä‘á»‘i tÆ°á»£ng Date tá»« chuá»—i ngĂ y
   const date = new Date(dateString);
   
-  // Kiểm tra nếu ngày không hợp lệ
+  // Kiá»ƒm tra náº¿u ngĂ y khĂ´ng há»£p lá»‡
   if (isNaN(date)) {
     console.error("Invalid date string");
     return "";
   }
   
-  // Lấy năm, tháng và ngày với định dạng "yyyy-MM-dd"
+  // Láº¥y nÄƒm, thĂ¡ng vĂ  ngĂ y vá»›i Ä‘á»‹nh dáº¡ng "yyyy-MM-dd"
   const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, '0');  // Tháng từ 0 đến 11, phải cộng thêm 1
-  const dd = String(date.getDate()).padStart(2, '0');  // Đảm bảo ngày có 2 chữ số
+  const mm = String(date.getMonth() + 1).padStart(2, '0');  // ThĂ¡ng tá»« 0 Ä‘áº¿n 11, pháº£i cá»™ng thĂªm 1
+  const dd = String(date.getDate()).padStart(2, '0');  // Äáº£m báº£o ngĂ y cĂ³ 2 chá»¯ sá»‘
   
-  // Trả về giá trị theo định dạng "yyyy-MM-dd"
+  // Tráº£ vá» giĂ¡ trá»‹ theo Ä‘á»‹nh dáº¡ng "yyyy-MM-dd"
   return `${yyyy}-${mm}-${dd}`;
 }
 
@@ -449,7 +751,7 @@ async function loadInspectionDetail(ri_no) {
 
   try {
     if (!window.kbAPI?.getInspectionDetail) {
-      throw new Error("kbAPI.getInspectionDetail chưa được expose trong preload.js");
+      throw new Error("kbAPI.getInspectionDetail chÆ°a Ä‘Æ°á»£c expose trong preload.js");
     }
 
     const data = await window.kbAPI.getInspectionDetail(ri_no);
@@ -462,9 +764,16 @@ if (cbFix) {
   cbFix.checked = Number(data.inspection.RI_ischanged) === 1;
 }
     if (!data?.inspection) {
-      toastError("Không tìm thấy dữ liệu");
+      toastError("KhĂ´ng tĂ¬m tháº¥y dá»¯ liá»‡u");
       return;
     }
+
+    // Náº¡p Ä‘Ăºng nhĂ³m category trÆ°á»›c, rá»“i má»›i gĂ¡n category Ä‘Ă£ lÆ°u vĂ o dropdown.
+    const savedRmType = data.inspection.RM_type || 'A';
+    const rmTypeField = document.getElementById('rm-type-field');
+    if (rmTypeField) rmTypeField.value = savedRmType;
+    await loadInspectionCategories(savedRmType, data.inspection.category || '');
+
   const riDate = convertDateString(data?.inspection?.RI_date) || '';
   const riii = document.getElementById("RI_date");
   if (riii) riii.value = riDate;
@@ -476,15 +785,53 @@ if (cbFix) {
 
       let val = data.inspection[key] ?? "";
 
-      // ✅ 1) Checkbox: chỉ xử lý nếu input hiện tại là checkbox
-      // ✅ 2) Date input: convert format DB -> YYYY-MM-DD
+      // âœ… 1) Checkbox: chá»‰ xá»­ lĂ½ náº¿u input hiá»‡n táº¡i lĂ  checkbox
+
+      if (input.classList.contains("defect-reason-input")) {
+  const selectedValues = [
+    ...new Set(
+      String(val || "")
+        .split(/[,;ï¼Œï¼›\r\n]+/)
+        .map(value => value.trim())
+        .filter(Boolean)
+        .map(value => {
+          // Há»— trá»£ dá»¯ liá»‡u cÅ© chá»‰ lÆ°u sparse_fur
+          if (!value.startsWith("defect_reason.")) {
+            return `defect_reason.${value}`;
+          }
+
+          return value;
+        })
+    )
+  ];
+
+  input.dataset.selectedReasons =
+    JSON.stringify(selectedValues);
+
+  input.value = selectedValues
+    .map(value => {
+      const option = DEFECT_REASON_OPTIONS.find(
+        item => item.value === value
+      );
+
+      return option
+        ? ti(option.titleKey)
+        : value;
+    })
+    .join(", ");
+
+  updateDefectInputAppearance(input);
+
+  return;
+}
+      // âœ… 2) Date input: convert format DB -> YYYY-MM-DD
       if (input.type === "date") {
         input.value = convertDateString(val);
         input.dispatchEvent(new Event("change", { bubbles: true }));
         return;
       }
 
-      // ✅ 3) Select
+      // âœ… 3) Select
       if (input.tagName === "SELECT") {
         if (val && !Array.from(input.options).some((opt) => opt.value == val)) {
           const opt = document.createElement("option");
@@ -497,12 +844,12 @@ if (cbFix) {
         return;
       }
 
-      // ✅ 4) Default input/textarea
+      // âœ… 4) Default input/textarea
       input.value = val;
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
-   // 🔧 FIX RI material name
+   // đŸ”§ FIX RI material name
 if (data.inspection?.RI_mat_fullname) {
   const cn = document.getElementById("mat_fullname");
   if (cn) cn.value = data.inspection.RI_mat_fullname;
@@ -517,6 +864,8 @@ if (data.inspection?.RI_mat_fullename) {
   const en = document.getElementById("mat_fullename");
   if (en) en.value = data.inspection.RI_mat_fullename;
 }
+
+autoSelectInspectionCategory();
 
 const vendSelect = document.getElementById('vend_code_select');
 const vendNameInput = document.getElementById('vend_name_input');
@@ -540,7 +889,7 @@ if (vendSelect && vendCode) {
 
 
 
-    // ✅ SYNC SIGNATURE PREVIEW
+    // âœ… SYNC SIGNATURE PREVIEW
     const signMap = [
       { key: 'RI_manager_sign',     imgId: 'sign-preview-manager',     hiddenId: 'sign-field-manager' },
       { key: 'RI_storekeeper_sign', imgId: 'sign-preview-storekeeper', hiddenId: 'sign-field-storekeeper' },
@@ -567,7 +916,7 @@ if (vendSelect && vendCode) {
       }
     });
 
-    // ✅ SYNC QTY FROM BACKEND
+    // âœ… SYNC QTY FROM BACKEND
     const poQty = Number(data.inspection?.RM_po_qty ?? 0);
     const contQty = Number(data.inspection?.RM_container_qty ?? 0);
 
@@ -593,7 +942,7 @@ if (vendSelect && vendCode) {
 }
 
 
-  // expose function nếu bạn cần gọi từ nơi khác
+  // expose function náº¿u báº¡n cáº§n gá»i tá»« nÆ¡i khĂ¡c
   window.loadInspectionDetail = loadInspectionDetail;
 
 
@@ -612,13 +961,13 @@ if (poSelect) {
 
 if (poInput) {
   poInput.classList.remove('hidden');
-  poInput.readOnly = false;   // ✅ LUÔN CHO GÕ KHI MỚI VÀO
+  poInput.readOnly = false;   // âœ… LUĂ”N CHO GĂ• KHI Má»I VĂ€O
   poInput.disabled = false;
 }
 
-renderMaterialGradeTable();    // đảm bảo A–F tồn tại
-bindMaterialGradeEvents();     // bind lại input
-updateTotalsAndPercent();      // tính lại
+// renderMaterialGradeTable();    // Ä‘áº£m báº£o Aâ€“F tá»“n táº¡i
+// bindMaterialGradeEvents();     // bind láº¡i input
+// updateTotalsAndPercent();      // tĂ­nh láº¡i
 
 
 
@@ -646,7 +995,7 @@ function renderSidebarTable(data) {
     tbody.innerHTML = `
       <tr>
         <td colspan="9" class="text-center p-2 text-gray-500">
-          Không có dữ liệu
+          KhĂ´ng cĂ³ dá»¯ liá»‡u
         </td>
       </tr>`;
     return;
@@ -696,13 +1045,13 @@ const esc = s => String(s).replace(/[&<>"']/g, m => ({
         ${checkedQtyText}
       </span>
     </td>
-        <!-- ✅ ACTION: DELETE ICON -->
+        <!-- âœ… ACTION: DELETE ICON -->
         <td class="px-2 py-1 text-center">
           <button
             type="button"
             class="btn-delete-row"
             data-del="${row.RI_no}"
-            title="Xóa biên bản"
+            title="XĂ³a biĂªn báº£n"
           >
             <svg xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"
@@ -724,10 +1073,10 @@ const esc = s => String(s).replace(/[&<>"']/g, m => ({
     `;
   }).join('');
 
-  // 🔥 bind lại delete event (rất quan trọng)
+  // đŸ”¥ bind láº¡i delete event (ráº¥t quan trá»ng)
   tbody.querySelectorAll('button[data-del]').forEach(btn => {
     btn.addEventListener('click', e => {
-      e.stopPropagation(); // không trigger click row
+      e.stopPropagation(); // khĂ´ng trigger click row
       const ri = btn.getAttribute('data-del');
       confirmDelete?.(ri);
     });
@@ -737,7 +1086,7 @@ const esc = s => String(s).replace(/[&<>"']/g, m => ({
 
 tbody.querySelectorAll('.po-cell').forEach(el => {
   el.addEventListener('click', (e) => {
-    e.stopPropagation();             // khỏi ảnh hưởng row
+    e.stopPropagation();             // khá»i áº£nh hÆ°á»Ÿng row
     if (!tip) return;
 
     const full = el.getAttribute('data-fullpo') || '';
@@ -761,6 +1110,323 @@ tbody.querySelectorAll('.po-cell').forEach(el => {
 });
 }
 
+
+function getPositiveNumber(value) {
+  const number = Number.parseFloat(value);
+
+  if (!Number.isFinite(number) || number < 0) {
+    return 0;
+  }
+
+  return number;
+}
+
+
+function getPositiveNumber(value) {
+  const number = Number.parseFloat(value);
+
+  if (!Number.isFinite(number) || number < 0) {
+    return 0;
+  }
+
+  return number;
+}
+
+function updateDefectTable() {
+  const rejectInput = document.querySelector(
+    'input[name="RI_R_qty"]'
+  );
+
+  const totalDefectElement =
+    document.getElementById("totalDefect");
+
+  const totalRateElement =
+    document.getElementById("totalDefectRate");
+
+  const statusElement =
+    document.getElementById("defectAllocationStatus");
+
+  const totalRow =
+    document.getElementById("defectTotalRow");
+
+  const rejectQty = getPositiveNumber(
+    rejectInput?.value
+  );
+
+  let allocatedQty = 0;
+
+  DEFECT_ROWS.forEach(row => {
+    const qtyInput =
+      document.getElementById(row.qtyId);
+
+    const rateElement =
+      document.getElementById(row.rateId);
+
+    const qty = getPositiveNumber(
+      qtyInput?.value
+    );
+
+    allocatedQty += qty;
+
+    // Rate tá»«ng loáº¡i lá»—i
+    const rate = rejectQty > 0
+      ? qty / rejectQty * 100
+      : 0;
+
+    if (rateElement) {
+      rateElement.textContent =
+        `${rate.toFixed(2)}%`;
+    }
+  });
+
+  // Defective Total = R_Reject
+  if (totalDefectElement) {
+    totalDefectElement.textContent =
+      rejectQty.toFixed(2);
+  }
+
+  // Tá»•ng tá»· lá»‡ Ä‘Ă£ phĂ¢n loáº¡i
+  const totalRate = rejectQty > 0
+    ? allocatedQty / rejectQty * 100
+    : 0;
+
+  if (totalRateElement) {
+    totalRateElement.textContent =
+      `${totalRate.toFixed(2)}%`;
+  }
+
+  const difference =
+    rejectQty - allocatedQty;
+
+  const isValid =
+    Math.abs(difference) < 0.005;
+
+  if (statusElement) {
+    statusElement.classList.remove(
+      "text-emerald-700",
+      "text-amber-700",
+      "text-red-700"
+    );
+
+    if (rejectQty === 0 && allocatedQty === 0) {
+      statusElement.textContent = "";
+    } else if (isValid) {
+      statusElement.textContent =
+        `ÄĂ£ phĂ¢n loáº¡i Ä‘á»§ ${allocatedQty.toFixed(2)}`;
+
+      statusElement.classList.add(
+        "text-emerald-700"
+      );
+    } else if (difference > 0) {
+      statusElement.textContent =
+        `CĂ²n láº¡i ${difference.toFixed(2)}`;
+
+      statusElement.classList.add(
+        "text-amber-700"
+      );
+    } else {
+      statusElement.textContent =
+        `VÆ°á»£t ${Math.abs(difference).toFixed(2)}`;
+
+      statusElement.classList.add(
+        "text-red-700"
+      );
+    }
+  }
+
+  if (totalRow) {
+    const isOver = allocatedQty > rejectQty;
+
+    totalRow.classList.toggle(
+      "bg-red-100",
+      isOver
+    );
+
+    totalRow.classList.toggle(
+      "bg-amber-100",
+      !isOver
+    );
+  }
+
+  return {
+    rejectQty,
+    allocatedQty,
+    totalRate,
+    difference,
+    isValid
+  };
+}
+
+
+function bindDefectTableEvents() {
+  const inputIds = [
+    "colorQty",
+    "gradingqty",
+    "characterQty",
+    "otherQty"
+  ];
+
+  inputIds.forEach(id => {
+    document
+      .getElementById(id)
+      ?.addEventListener(
+        "input",
+        updateDefectTable
+      );
+  });
+
+  document
+    .querySelector('input[name="RI_R_qty"]')
+    ?.addEventListener(
+      "input",
+      updateDefectTable
+    );
+
+  updateDefectTable();
+}
+
+window.updateDefectTable =
+  updateDefectTable;
+
+function updateDefectTable() {
+  const rejectInput = document.querySelector(
+    'input[name="RI_R_qty"]'
+  );
+
+  const totalDefectElement =
+    document.getElementById("totalDefect");
+
+  const statusElement =
+    document.getElementById("defectAllocationStatus");
+
+  const totalRow =
+    document.getElementById("defectTotalRow");
+
+  const rejectQty = getPositiveNumber(
+    rejectInput?.value
+  );
+
+  let allocatedQty = 0;
+
+  DEFECT_ROWS.forEach(row => {
+    const qtyInput =
+      document.getElementById(row.qtyId);
+
+    const rateElement =
+      document.getElementById(row.rateId);
+
+    const qty = getPositiveNumber(
+      qtyInput?.value
+    );
+
+    allocatedQty += qty;
+
+    const rate = rejectQty > 0
+      ? qty * 100 / rejectQty
+      : 0;
+
+    if (rateElement) {
+      rateElement.textContent =
+        `${rate.toFixed(2)}%`;
+    }
+  });
+
+  // Defective Total luĂ´n láº¥y tá»« R_Reject
+  if (totalDefectElement) {
+    totalDefectElement.textContent =
+      rejectQty.toFixed(2);
+  }
+
+  const difference = rejectQty - allocatedQty;
+
+  // Cho phĂ©p sai sá»‘ nhá» do sá»‘ tháº­p phĂ¢n
+  const isValid =
+    Math.abs(difference) < 0.005;
+
+  if (statusElement) {
+    statusElement.classList.remove(
+      "text-emerald-700",
+      "text-amber-700",
+      "text-red-700"
+    );
+
+    if (rejectQty === 0 && allocatedQty === 0) {
+      statusElement.textContent = "";
+    } else if (isValid) {
+      statusElement.textContent =""
+        // `OK ${allocatedQty.toFixed(2)}`;
+
+      statusElement.classList.add(
+        "text-emerald-700"
+      );
+    } else if (difference > 0) {
+      statusElement.textContent =
+        `R_Reject: ${difference.toFixed(2)}`;
+
+      statusElement.classList.add(
+        "text-amber-700"
+      );
+    } else {
+      statusElement.textContent =
+        `R_Reject: ${Math.abs(difference).toFixed(2)}`;
+
+      statusElement.classList.add(
+        "text-red-700"
+      );
+    }
+  }
+
+  if (totalRow) {
+    totalRow.classList.toggle(
+      "bg-red-100",
+      !isValid && allocatedQty > rejectQty
+    );
+
+    totalRow.classList.toggle(
+      "bg-amber-100",
+      isValid || allocatedQty <= rejectQty
+    );
+  }
+
+  return {
+    rejectQty,
+    allocatedQty,
+    difference,
+    isValid
+  };
+}
+
+window.updateDefectTable = updateDefectTable;
+
+function bindDefectTableEvents() {
+  const inputIds = [
+    "colorQty",
+    "gradingqty",
+    "characterQty",
+    "otherQty"
+  ];
+
+  inputIds.forEach(id => {
+    document
+      .getElementById(id)
+      ?.addEventListener(
+        "input",
+        updateDefectTable
+      );
+  });
+
+  document
+    .querySelector('input[name="RI_R_qty"]')
+    ?.addEventListener(
+      "input",
+      updateDefectTable
+    );
+
+  updateDefectTable();
+}
+
+window.bindDefectTableEvents =
+  bindDefectTableEvents;
 
 
 function applySidebarFilter() {
@@ -802,7 +1468,7 @@ if (btn && modalSetting) {
   btn.onclick = async () => {
     modalSetting.classList.remove('hidden');
 
-    // 🔥 LOAD PRINTER LIST TẠI ĐÂY
+    // đŸ”¥ LOAD PRINTER LIST Táº I ÄĂ‚Y
     await loadPrinterList();
   };
 }
@@ -812,7 +1478,7 @@ if (close && modalSetting) {
   close.onclick = () => modalSetting.classList.add('hidden');
 }
 
-// click backdrop để đóng
+// click backdrop Ä‘á»ƒ Ä‘Ă³ng
 modalSetting?.addEventListener('click', e => {
   if (e.target === modalSetting) {
     modalSetting.classList.add('hidden');
@@ -856,7 +1522,7 @@ window.confirmDeleteRID = async function ({ ri_no, rid_no }) {
 
   if (!ok) return;
 
-  // xử lý delete thật ở đây
+  // xá»­ lĂ½ delete tháº­t á»Ÿ Ä‘Ă¢y
 
 
 
@@ -885,7 +1551,7 @@ window.confirmDeleteRID = async function ({ ri_no, rid_no }) {
   }
 };
 function openCheckTemModal(res){
-  document.getElementById("ct-ri").textContent = res?.ri_no || "—";
+  document.getElementById("ct-ri").textContent = res?.ri_no || "â€”";
   document.getElementById("ct-total").textContent = res?.total_tem ?? 0;
 
   const tbody = document.getElementById("ct-tbody");
@@ -931,7 +1597,7 @@ function openCheckTemModal(res){
         RID_no: g.RID_no,
         totalRow: countGt0(g.lines),
         qtySum: sumGt0(g.lines),
-        defect: defects || "—",
+        defect: defects || "â€”",
       };
     });
   } else {
@@ -947,7 +1613,7 @@ function openCheckTemModal(res){
         r.qty_sum_gt0 != null ? toNum(r.qty_sum_gt0) :
         (lines.length ? sumGt0(lines) : toNum(r.qty_sum));
 
-      // defect: ưu tiên ngay trên row, fallback từ lines (RID_qty>0)
+      // defect: Æ°u tiĂªn ngay trĂªn row, fallback tá»« lines (RID_qty>0)
       let defect = mkDefect(r);
       if (!defect && lines.length){
         const posLines = lines.filter(x => toNum(x.RID_qty) > 0);
@@ -958,7 +1624,7 @@ function openCheckTemModal(res){
         RID_no: r.RID_no ?? r.RID ?? "",
         totalRow,
         qtySum,
-        defect: defect || "—",
+        defect: defect || "â€”",
       };
     });
   }
@@ -967,7 +1633,7 @@ function openCheckTemModal(res){
   document.getElementById("ct-total-row").textContent = totalRowAll;
 
   if (!groups.length){
-    tbody.innerHTML = `<tr><td colspan="5" class="empty">Không có dữ liệu</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="empty">KhĂ´ng cĂ³ dá»¯ liá»‡u</td></tr>`;
     return;
   }
 
@@ -975,7 +1641,7 @@ function openCheckTemModal(res){
   <tr>
     <td class="right">${i + 1}</td>
     <td><span class="code-pill">${r.RID_no}</span></td>
-    <td class="fail"><span class="pill">${r.defect || '—'}</span></td>
+    <td class="fail"><span class="pill">${r.defect || 'â€”'}</span></td>
     <td class="right">${r.lines_qty_gt0}</td>
     <td class="right">${Number(r.qty_sum || 0).toFixed(2)}</td>
   </tr>
@@ -992,12 +1658,12 @@ const toggleBtn = document.getElementById('sidebar-toggle');
 const closeBtn  = document.getElementById('sidebar-close');
 
 function openSidebar(rmType = 'A') {
-      if (!sidebar) return; // 👈 CHỐT CHẶN
-  // reset filter (nếu có)
+      if (!sidebar) return; // đŸ‘ˆ CHá»T CHáº¶N
+  // reset filter (náº¿u cĂ³)
   const ids = ['filter-ri-no','filter-po','filter-vendor','filter-material','filter-date','filter-created'];
   ids.forEach(id => document.getElementById(id) && (document.getElementById(id).value = ''));
 
-  // hiện sidebar
+  // hiá»‡n sidebar
   sidebar.classList.remove('-translate-x-full');
   sidebar.classList.add('translate-x-0');
 
@@ -1006,17 +1672,17 @@ function openSidebar(rmType = 'A') {
 }
 
 function closeSidebar() {
-  // reset filter (nếu có)
-    if (!sidebar) return; // 👈 CHỐT CHẶN
+  // reset filter (náº¿u cĂ³)
+    if (!sidebar) return; // đŸ‘ˆ CHá»T CHáº¶N
   const ids = ['filter-ri-no','filter-po','filter-vendor','filter-material','filter-date','filter-created'];
   ids.forEach(id => document.getElementById(id) && (document.getElementById(id).value = ''));
 
-  // ẩn sidebar
+  // áº©n sidebar
   sidebar.classList.add('-translate-x-full');
   sidebar.classList.remove('translate-x-0');
 }
 
-// gắn click
+// gáº¯n click
 // document.addEventListener('DOMContentLoaded', () => {
 //   if (toggleBtn) toggleBtn.addEventListener('click', () => openSidebar('A'));
 //   if (closeBtn)  closeBtn.addEventListener('click', closeSidebar);
@@ -1028,8 +1694,8 @@ function closeCheckTemModal(){
   m.classList.remove("flex");
 }
 
-// bind sau khi DOM đã có
-// bind sau khi DOM đã có
+// bind sau khi DOM Ä‘Ă£ cĂ³
+// bind sau khi DOM Ä‘Ă£ cĂ³
 function bindSidebarEvents() {
   const toggleBtn = document.getElementById('sidebar-toggle');
   const closeBtn  = document.getElementById('sidebar-close');
@@ -1040,17 +1706,17 @@ function bindSidebarEvents() {
 
   if (!tbody) return;
 
-  // Thêm sự kiện dblclick vào tbody
+  // ThĂªm sá»± kiá»‡n dblclick vĂ o tbody
   tbody.addEventListener('dblclick', function(e) {
     const row = e.target.closest('tr');
     if (!row) return;
 
-    const ri_no = row.cells?.[1]?.innerText?.trim();  // Lấy giá trị ri_no từ cột thứ 2
+    const ri_no = row.cells?.[1]?.innerText?.trim();  // Láº¥y giĂ¡ trá»‹ ri_no tá»« cá»™t thá»© 2
     if (!ri_no) return;
 
-    // Gọi hàm lấy chi tiết bản kiểm tra
+    // Gá»i hĂ m láº¥y chi tiáº¿t báº£n kiá»ƒm tra
     loadInspectionDetail?.(ri_no); 
-    closeSidebar();  // Đóng sidebar
+    closeSidebar();  // ÄĂ³ng sidebar
   });
 [
   'filter-created',
@@ -1065,19 +1731,19 @@ function bindSidebarEvents() {
 });
 
 
-  // Touch hold (giữ ngón tay trên thiết bị di động)
+  // Touch hold (giá»¯ ngĂ³n tay trĂªn thiáº¿t bá»‹ di Ä‘á»™ng)
   let pressTimer = null;
   tbody.addEventListener('touchstart', function(e) {
     const row = e.target.closest('tr');
     if (!row) return;
 
     pressTimer = setTimeout(() => {
-      const ri_no = row.cells?.[1]?.innerText?.trim(); // Lấy giá trị ri_no từ cột thứ 2
+      const ri_no = row.cells?.[1]?.innerText?.trim(); // Láº¥y giĂ¡ trá»‹ ri_no tá»« cá»™t thá»© 2
       if (!ri_no) return;
 
-  setRIButtonsEnabled(true); // ✅
-      loadInspectionDetail?.(ri_no); // Gọi hàm lấy chi tiết bản kiểm tra
-      closeSidebar(); // Đóng sidebar
+  setRIButtonsEnabled(true); // âœ…
+      loadInspectionDetail?.(ri_no); // Gá»i hĂ m láº¥y chi tiáº¿t báº£n kiá»ƒm tra
+      closeSidebar(); // ÄĂ³ng sidebar
     }, 500);
   });
 
@@ -1094,7 +1760,7 @@ window.bindSidebarEvents = bindSidebarEvents;
 
 document.addEventListener("change", (e) => {
   if (e.target?.id === "RI_allow_over_qty" && e.target.checked) {
-    showToastWarning("⚠️ Đã bật chế độ cho phép lưu vượt RM_po_qty + 1%");
+    showToastWarning("â ï¸ ÄĂ£ báº­t cháº¿ Ä‘á»™ cho phĂ©p lÆ°u vÆ°á»£t RM_po_qty + 1%");
   }
 });
 
@@ -1107,7 +1773,7 @@ async function submitInspectionForm(e) {
   const form = document.getElementById('item-check-form');
   if (!form) return;
 
-  // 1️⃣ mở khóa select bị disabled
+  // 1ï¸âƒ£ má»Ÿ khĂ³a select bá»‹ disabled
   const lockedIds = ['brand_name_select', 'mat_codeone', 'vend_code_select'];
   lockedIds.forEach(id => {
     const el = document.getElementById(id);
@@ -1116,20 +1782,53 @@ async function submitInspectionForm(e) {
       el.disabled = false;
     }
   });
+  
 
-  // 2️⃣ collect payload
+  // Infer category from the English material name only when the user has not selected one.
+  autoSelectInspectionCategory();
+
+  // 2ï¸âƒ£ collect payload
   const fd = new FormData(form);
   const payload = Object.fromEntries(fd.entries());
 
-  // 🔥 FIX RI_ischanged → 0 / 1
+  // Defect reason: gá»­i key, khĂ´ng gá»­i text Ä‘ang hiá»ƒn thá»‹
+form.querySelectorAll(".defect-reason-input[name]")
+  .forEach(input => {
+    let selectedValues = [];
+
+    try {
+      selectedValues = JSON.parse(
+        input.dataset.selectedReasons || "[]"
+      );
+    } catch (error) {
+      console.warn(
+        "[Defect reason] Invalid selectedReasons:",
+        error
+      );
+
+      selectedValues = [];
+    }
+
+    const uniqueValues = [
+      ...new Set(
+        selectedValues
+          .map(value => String(value || "").trim())
+          .filter(Boolean)
+      )
+    ];
+
+    payload[input.name] = uniqueValues.join(", ");
+  });
+
+  // đŸ”¥ FIX RI_ischanged â†’ 0 / 1
   const cb = form.querySelector('input[name="RI_ischanged"]');
   payload.RI_ischanged = cb?.checked ? 1 : 0;
 
-  // 🔥 FORCE RI_no
+  // đŸ”¥ FORCE RI_no
   payload.RI_no = document.getElementById('RI_no')?.value || null;
 
 
-  // 3️⃣ khóa lại select
+  // 3ï¸âƒ£ khĂ³a láº¡i select
   lockedIds.forEach(id => {
     const el = document.getElementById(id);
     if (el && el.dataset.wasDisabled === '1') {
@@ -1138,7 +1837,7 @@ async function submitInspectionForm(e) {
     }
   });
 
-  // 4️⃣ disable button
+  // 4ï¸âƒ£ disable button
   const btn = form.querySelector('button[type="submit"]');
   if (btn) {
     btn.disabled = true;
@@ -1147,7 +1846,7 @@ async function submitInspectionForm(e) {
 
   try {
     console.log('SUBMIT PAYLOAD:', payload);
-    // 👉 CHECK Ở ĐÂY:
+    // đŸ‘‰ CHECK á» ÄĂ‚Y:
     // RI_ischanged: 0 | 1
 
 await window.kbAPI.saveInspection(payload);
@@ -1155,18 +1854,19 @@ await window.kbAPI.saveInspection(payload);
 DETAIL_MODE = true;
 setRIButtonsEnabled(true);
 
-showToastSuccess('✅ Saved successfully');
+showToastSuccess('âœ… Saved successfully');
+
 
 const ri_no = payload.RI_no;
 
-
+ console.log('SUBMIT PAYLOAD:!@@@@', payload);
 
 if (ri_no) {
   await loadInspectionDetail(ri_no);
 }
   } catch (err) {
     console.error(err);
-    showToastError(err?.message || '❌ Save failed');
+    showToastError(err?.message || 'âŒ Save failed');
   } finally {
     applyLanguage?.(localStorage.getItem('app_lang') || 'en');
     if (btn) {
@@ -1209,7 +1909,7 @@ if (ri_no) {
 // async function saveHistoryRecords() {
 //   const records = [];
 
-//   // lấy ri_no
+//   // láº¥y ri_no
 //   const riNoEl = document.querySelector('[name="RI_no"]');
 //   const ri_no = riNoEl ? riNoEl.value : "";
 
@@ -1223,7 +1923,7 @@ if (ri_no) {
 //     const origin = originEl ? originEl.value : "";
 //     const actual = actualEl ? actualEl.value : "";
 
-//     // bỏ qua nếu cả 2 rỗng
+//     // bá» qua náº¿u cáº£ 2 rá»—ng
 //     if (!origin && !actual) return;
 
 //     let diff = null;
@@ -1249,18 +1949,18 @@ if (ri_no) {
 //   });
 
 //   if (!records.length) {
-//     showToastSuccess("Không có dòng nào để lưu!");
+//     showToastSuccess("KhĂ´ng cĂ³ dĂ²ng nĂ o Ä‘á»ƒ lÆ°u!");
 //     return;
 //   }
 
 //   try {
 //     // IPC (fake)
 //     await window.kbAPI.saveHistory(records);
-//     showToastSuccess("✅ Saved history (fake)!");
+//     showToastSuccess("âœ… Saved history (fake)!");
 //     closeHistoryModal?.();
 //   } catch (err) {
 //     console.error(err);
-//     showToastError("❌ Lưu thất bại (fake)");
+//     showToastError("âŒ LÆ°u tháº¥t báº¡i (fake)");
 //   }
 // }
 // window.saveHistoryRecords = saveHistoryRecords;
@@ -1423,16 +2123,16 @@ const vendorSelect = document.getElementById('vend_code_select');
     '<option value="">-- Manufacturer --</option>' +
     vendors.map(v => `<option value="${v}">${v}</option>`).join('');
 
-  // 👉 AUTO select nếu chỉ có 1 material
+  // đŸ‘‰ AUTO select náº¿u chá»‰ cĂ³ 1 material
  if (materials.length === 1 && brands.length === 1 && vendors.length === 1) {
     matSelect.value = materials[0];
     brandSelect.value = brands[0];
-    vendorSelect.value = vendors[0]; // Cập nhật giá trị Manufacturer tự động
-    updateMaterialNamesAndVendor(); // gọi tay 1 lần
+    vendorSelect.value = vendors[0]; // Cáº­p nháº­t giĂ¡ trá»‹ Manufacturer tá»± Ä‘á»™ng
+    updateMaterialNamesAndVendor(); // gá»i tay 1 láº§n
   } else {
     if (materials.length === 1) matSelect.dispatchEvent(new Event('change'));
     if (brands.length === 1) brandSelect.dispatchEvent(new Event('change'));
-    if (vendors.length === 1) vendorSelect.dispatchEvent(new Event('change')); // Nếu chỉ có 1 vendor thì chọn luôn
+    if (vendors.length === 1) vendorSelect.dispatchEvent(new Event('change')); // Náº¿u chá»‰ cĂ³ 1 vendor thĂ¬ chá»n luĂ´n
   }
 
 }
@@ -1445,7 +2145,7 @@ poSelect.addEventListener('mousedown', function (e) {
   e.preventDefault();
   e.target.selected = !e.target.selected;
 
-  // 🔥 FORCE REPAINT
+  // đŸ”¥ FORCE REPAINT
   poSelect.blur();
   poSelect.focus();
 
@@ -1466,26 +2166,26 @@ async function fetchTCInfo() {
 
   loader?.classList.remove("hidden");
 
-  // reset PO mỗi lần TC đổi
+  // reset PO má»—i láº§n TC Ä‘á»•i
   if (poSelect) {
     poSelect.innerHTML = "";
     poSelect.classList.add('hidden');
   }
 if (poInput) {
   poInput.classList.remove('hidden');
-  poInput.readOnly = true;    // ✅ KHÓA PO KHI CÓ TC
+  poInput.readOnly = true;    // âœ… KHĂ“A PO KHI CĂ“ TC
   poInput.value = "";
 }
   if (poDisplay) poDisplay.textContent = "";
 
-  // TC rỗng
+  // TC rá»—ng
   if (tcCode === "") {
     resetFullMaterialFields();
     loader?.classList.add("hidden");
     poInput?.classList.remove('bg-gray-100', 'cursor-not-allowed');
     return;
   }
-  // TC quá ngắn
+  // TC quĂ¡ ngáº¯n
   if (tcCode.length < 2) {
     renderMaterialData([]);
     resetFullMaterialFields();
@@ -1502,7 +2202,7 @@ if (poInput) {
 
     
 
-    // khóa PO input nếu bạn muốn
+    // khĂ³a PO input náº¿u báº¡n muá»‘n
     poInput?.classList.add('bg-gray-100', 'cursor-not-allowed');
   } catch (err) {
     console.error(err);
@@ -1533,7 +2233,7 @@ window.bindTCEvents = bindTCEvents;
 // });
 
 async function updateMaterialNamesAndVendor() {
-   if (DETAIL_MODE) return; // 🔥 CHỐT CHẶN
+   if (DETAIL_MODE) return; // đŸ”¥ CHá»T CHáº¶N
   const matSelect = document.getElementById('mat_codeone');
   const brandSelect = document.getElementById('brand_name_select');
   const vendSelect = document.getElementById('vend_code_select');
@@ -1543,13 +2243,13 @@ async function updateMaterialNamesAndVendor() {
   const mat_codeone = matSelect.value || "";
   const brand_name = brandSelect.value || "";
 
-  // ưu tiên trùng cả mat + brand
+  // Æ°u tiĂªn trĂ¹ng cáº£ mat + brand
   const item =
     materialData.find(x => x.mat_codeone === mat_codeone && x.brand_name === brand_name) ||
     materialData.find(x => x.mat_codeone === mat_codeone) ||
     {};
 
-  // gọi qty (fake IPC)
+  // gá»i qty (fake IPC)
   try { await fetchPoQtyForRow(item); } catch (e) { console.warn(e); }
 
   // fill material fields
@@ -1561,11 +2261,12 @@ async function updateMaterialNamesAndVendor() {
 
   if (matFull) matFull.value = item.mat_fullname || '';
   if (matE) matE.value = item.mat_fullename || '';
+  autoSelectInspectionCategory();
   if (custBrand) custBrand.value = item.custbrand_id || '';
   if (brandCode) brandCode.value = item.brand_code || '';
   if (oldCode) oldCode.value = item.mat_oldcode || '';
 
-  // ===== FILL PO THEO MATERIAL ĐÚNG =====
+  // ===== FILL PO THEO MATERIAL ÄĂNG =====
   const poSelect = document.getElementById('bill-code-select');
   const poInput  = document.getElementById('bill-code-input');
   const poDisplay = document.getElementById('po-selected-display');
@@ -1587,14 +2288,14 @@ async function updateMaterialNamesAndVendor() {
         poInput.classList.add('hidden');
         poSelect.classList.remove('hidden');
 
-        // multiple select: default selected all (giống bạn)
+        // multiple select: default selected all (giá»‘ng báº¡n)
         poSelect.innerHTML = poList.map(p => `<option value="${p}" selected>${p}</option>`).join('');
         poSelect.dispatchEvent(new Event('change'));
       }
 
       if (poList.length === 1) {
         poInput.value = poList[0];
-        poDisplay.textContent = poList[0]; // bạn muốn "Selected:" thì tự thêm
+        poDisplay.textContent = poList[0]; // báº¡n muá»‘n "Selected:" thĂ¬ tá»± thĂªm
       }
     }
   }
@@ -1634,7 +2335,7 @@ async function updateMaterialNamesAndVendor() {
 }
 window.updateMaterialNamesAndVendor = updateMaterialNamesAndVendor;
 
-// bind event an toàn
+// bind event an toĂ n
 document.getElementById('mat_codeone')
   ?.addEventListener('change', () => {
     if (DETAIL_MODE) return;
@@ -1651,12 +2352,12 @@ function fillMaterialFields() {
   let brand_name = brandSel.value || "";
   let mat_codeone = matSel.value || "";
 
-  // lọc vendor theo mat + brand
+  // lá»c vendor theo mat + brand
   let filtered = materialData.filter(x =>
     x.mat_codeone === mat_codeone && (brand_name ? x.brand_name === brand_name : true)
   );
 
-  // nếu chưa chọn brand -> thử auto chọn nếu chỉ có 1 brand
+  // náº¿u chÆ°a chá»n brand -> thá»­ auto chá»n náº¿u chá»‰ cĂ³ 1 brand
   if (!brand_name) {
     const brands = Array.from(new Set(filtered.map(x => x.brand_name))).filter(Boolean);
     if (brands.length === 1) {
@@ -1748,17 +2449,17 @@ async function fetchPOInfo() {
   const poCode = poInput.value.trim();
   const tcVal  = tcInput.value.trim();
 
-  // ❌ KHÔNG chặn PO chỉ vì TC có giá trị
+  // âŒ KHĂ”NG cháº·n PO chá»‰ vĂ¬ TC cĂ³ giĂ¡ trá»‹
   if (tcVal.length > 0) return;
 
-  // 🔑 key để tránh fetch trùng NGỮ CẢNH
+  // đŸ”‘ key Ä‘á»ƒ trĂ¡nh fetch trĂ¹ng NGá»® Cáº¢NH
   const fetchKey = `${poCode}|${tcVal}`;
   if (fetchKey === lastFetchKey) return;
   lastFetchKey = fetchKey;
 
   const loader = document.querySelector(".loader-po");
 
-  // PO quá ngắn → KHÔNG fetch, KHÔNG wipe form
+  // PO quĂ¡ ngáº¯n â†’ KHĂ”NG fetch, KHĂ”NG wipe form
   if (poCode.length < 2) {
     loader?.classList.add("hidden");
     return;
@@ -1787,7 +2488,7 @@ renderMaterialData(materialData);
     document.getElementById('vend_name_input') && (document.getElementById('vend_name_input').value = '');
     document.getElementById('shippingway_input') && (document.getElementById('shippingway_input').value = '');
 
-    // auto chọn brand nếu chỉ có 1
+    // auto chá»n brand náº¿u chá»‰ cĂ³ 1
     if (brands.length === 1 && selectBrand) {
       selectBrand.value = brands[0];
       selectBrand.dispatchEvent(new Event('change'));
@@ -1865,7 +2566,7 @@ function syncTC_PO() {
   const tcVal = tcInput.value.trim();
   const poVal = poInput.value.trim();
 
-  // ===== CASE 1: có TC → khóa PO =====
+  // ===== CASE 1: cĂ³ TC â†’ khĂ³a PO =====
   if (tcVal.length > 0) {
     poInput.readOnly = true;
     poInput.classList.add('bg-gray-100', 'cursor-not-allowed');
@@ -1873,14 +2574,14 @@ function syncTC_PO() {
     return;
   }
 
-  // ===== CASE 2: có PO → khóa TC =====
+  // ===== CASE 2: cĂ³ PO â†’ khĂ³a TC =====
   if (poVal.length > 0) {
     tcInput.readOnly = true;
     tcInput.classList.add('bg-gray-100', 'cursor-not-allowed');
     return;
   }
 
-  // ===== CASE 3: cả 2 rỗng → mở cả 2 =====
+  // ===== CASE 3: cáº£ 2 rá»—ng â†’ má»Ÿ cáº£ 2 =====
   poInput.readOnly = false;
   poInput.classList.remove('bg-gray-100', 'cursor-not-allowed');
 
@@ -1893,7 +2594,7 @@ window.syncTC_PO = syncTC_PO;
 tcInput?.addEventListener('input', syncTC_PO);
 // window.addEventListener('DOMContentLoaded', syncTC_PO);
 
-// update hidden input khi select thay đổi
+// update hidden input khi select thay Ä‘á»•i
 poSelect?.addEventListener('change', function () {
   const arr = [...poSelect.selectedOptions].map(o => o.value);
   if (poInput) poInput.value = arr.join(',');
@@ -1903,7 +2604,7 @@ poSelect?.addEventListener('change', function () {
   fetchPoQtyCurrentSelection();
 });
 
-// multi-select click như bạn
+// multi-select click nhÆ° báº¡n
 
 
 const poTooltip = document.getElementById('po-tooltip');
@@ -1947,12 +2648,12 @@ window.addEventListener('resize', setVh);
 function saveSelectedPrinter(name) {
   if (!name) {
     localStorage.removeItem("QC_PRINTER_NAME");
-    console.log("🖨️ Printer cleared");
+    console.log("đŸ–¨ï¸ Printer cleared");
     return;
   }
 
   localStorage.setItem("QC_PRINTER_NAME", name);
-  console.log("🖨️ Printer saved:", name);
+  console.log("đŸ–¨ï¸ Printer saved:", name);
 }
 
 async function loadPrinterList() {
@@ -1974,17 +2675,17 @@ async function loadPrinterList() {
     opt.value = p.name;
     opt.innerHTML = p.isDefault
   ? `<span class="inline-flex items-center gap-1 text-amber-600 font-medium">
-       ⭐ ${p.displayName}
+       â­ ${p.displayName}
      </span>`
   : p.displayName;
 
     select.appendChild(opt);
   });
 
-  // 🔥 ƯU TIÊN PRINTER ĐÃ SAVE
+  // đŸ”¥ Æ¯U TIĂN PRINTER ÄĂƒ SAVE
   if (savedPrinter && printers.some(p => p.name === savedPrinter)) {
     select.value = savedPrinter;
-    console.log("🖨️ Restore saved printer:", savedPrinter);
+    console.log("đŸ–¨ï¸ Restore saved printer:", savedPrinter);
     return;
   }
 
@@ -2122,30 +2823,43 @@ async function applyLanguage(lang) {
 
   await window.i18n.loadLang(lang);
 
-  // text thường
-  document.querySelectorAll('[data-i18n]').forEach(el => {
+  // Ná»™i dung text thĂ´ng thÆ°á»ng
+  document.querySelectorAll("[data-i18n]").forEach(el => {
     const key = el.dataset.i18n;
-    el.textContent = window.i18n.t(key);
+    el.textContent = ti(key);
   });
 
-  // label song ngữ (A4/QC)
+  // Placeholder input
+  document.querySelectorAll("[data-i18n-placeholder]").forEach(el => {
+    const key = el.dataset.i18nPlaceholder;
+    el.placeholder = ti(key);
+  });
+
+  // aria-label
+  document.querySelectorAll("[data-i18n-aria-label]").forEach(el => {
+    const key = el.dataset.i18nAriaLabel;
+    el.setAttribute("aria-label", ti(key));
+  });
+
   updateLabels?.();
 
-  console.log('🌐 Language applied:', lang);
-}
+  // Cáº­p nháº­t láº¡i giĂ¡ trá»‹ hiá»ƒn thá»‹ cá»§a lĂ½ do lá»—i
+  refreshDefectReasonLanguage?.();
 
+  console.log("đŸŒ Language applied:", lang);
+}
 function initLanguageSelect() {
   const select = document.getElementById('lang-select');
   if (!select) return;
 
-  // 1️⃣ load từ localStorage
+  // 1ï¸âƒ£ load tá»« localStorage
   const savedLang = localStorage.getItem('app_lang') || 'en';
   select.value = savedLang;
 
-  // 2️⃣ apply ngay khi app mở
+  // 2ï¸âƒ£ apply ngay khi app má»Ÿ
   applyLanguage(savedLang);
 
-  // 3️⃣ nghe change
+  // 3ï¸âƒ£ nghe change
   select.addEventListener('change', async () => {
     const lang = select.value;
 
@@ -2194,7 +2908,7 @@ function openQcHotkeysModal() {
 
   renderQcHotkeyGrid();
 
-  bindFailtypeUI(); // <-- THÊM
+  bindFailtypeUI(); // <-- THĂM
   const sel = document.getElementById("qc-failtype-rank");
   if (sel) renderFailtypeUI(sel.value || "F");
 
@@ -2313,7 +3027,7 @@ function renderQcHotkeySettings() {
 
     const optOff = document.createElement("option");
     optOff.value = "";
-    optOff.textContent = "— Off —";
+    optOff.textContent = "â€” Off â€”";
     sel.appendChild(optOff);
 
     ranks.forEach(r => {
@@ -2430,10 +3144,493 @@ function setUpdateProgress(p){
   document.getElementById("ut-percent").textContent = v + "%";
 }
 
+
+/* =========================================================
+   DEFECT REASON MODAL
+========================================================= */
+
+const DEFECT_REASON_OPTIONS = [
+  {
+    id: "defect-a",
+    code: "A",
+    value: "defect_reason.long_fur_around_wound_opening",
+    titleKey: "defect_reason.long_fur_around_wound_opening"
+  },
+  {
+    id: "defect-b",
+    code: "B",
+    value: "defect_reason.vascular_pattern",
+    titleKey: "defect_reason.vascular_pattern"
+  },
+  {
+    id: "defect-c",
+    code: "C",
+    value: "defect_reason.color_ng",
+    titleKey: "defect_reason.color_ng"
+  },
+  {
+    id: "defect-d",
+    code: "D",
+    value: "defect_reason.scar",
+    titleKey: "defect_reason.scar"
+  },
+  {
+    id: "defect-e",
+    code: "E",
+    value: "defect_reason.loose_skin",
+    titleKey: "defect_reason.loose_skin"
+  },
+  {
+    id: "defect-f",
+    code: "F",
+    value: "defect_reason.broken_skin",
+    titleKey: "defect_reason.broken_skin"
+  },
+  {
+    id: "defect-g",
+    code: "G",
+    value: "defect_reason.long_fur",
+    titleKey: "defect_reason.long_fur"
+  },
+  {
+    id: "defect-h",
+    code: "H",
+    value: "defect_reason.white_spot",
+    titleKey: "defect_reason.white_spot"
+  },
+  {
+    id: "defect-i",
+    code: "I",
+    value: "defect_reason.missing_fur",
+    titleKey: "defect_reason.missing_fur"
+  },
+  {
+    id: "defect-j",
+    code: "J",
+    value: "defect_reason.sparse_fur",
+    titleKey: "defect_reason.sparse_fur"
+  }
+];
+
+const defectReasonState = {
+  activeInput: null,
+  selected: new Set()
+};
+
+function escapeDefectHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
+  }[char]));
+}
+
+function parseDefectReasonsFromInput(input) {
+  if (!input) return [];
+
+  const savedJSON = input.dataset.selectedReasons;
+
+  if (savedJSON) {
+    try {
+      const parsed = JSON.parse(savedJSON);
+
+      if (Array.isArray(parsed)) {
+        return parsed
+          .map(value => String(value || "").trim())
+          .filter(Boolean);
+      }
+    } catch (error) {
+      console.warn("[Defect reason] Invalid selectedReasons JSON:", error);
+    }
+  }
+
+  /*
+   * DĂ¹ng khi dá»¯ liá»‡u Ä‘Æ°á»£c load tá»« database.
+   * VĂ­ dá»¥ database tráº£ vá»: "Lá»—i A, Lá»—i C"
+   */
+  return String(input.value || "")
+    .split(/\s*(?:,|;|\||â€¢)\s*/)
+    .map(value => value.trim())
+    .filter(Boolean);
+}
+
+function updateDefectInputAppearance(input) {
+  if (!input) return;
+
+  const hasValue = Boolean(String(input.value || "").trim());
+
+  input.classList.toggle("has-value", hasValue);
+  input.title = hasValue
+    ? String(input.value).replaceAll(", ", "\n")
+    : "Nháº¥n Ä‘á»ƒ chá»n lĂ½ do lá»—i";
+}
+
+function renderDefectReasonOptions() {
+  const list = document.getElementById("defect-reason-list");
+  const empty = document.getElementById("defect-empty-result");
+  const search = document.getElementById("defect-reason-search");
+  const searchCount = document.getElementById("defect-search-count");
+  const selectedCount = document.getElementById("defect-selected-count");
+  const selectedText = document.getElementById("defect-selected-text");
+
+  if (!list) return;
+
+  const keyword = String(search?.value || "")
+    .trim()
+    .toLocaleLowerCase("vi");
+
+  const filteredOptions = DEFECT_REASON_OPTIONS.filter(option => {
+const translatedTitle = ti(option.titleKey);
+
+const searchableText = [
+  option.code,
+  option.value,
+  translatedTitle
+]
+  .join(" ")
+  .toLocaleLowerCase();
+
+    return !keyword || searchableText.includes(keyword);
+  });
+
+  if (searchCount) {
+    searchCount.textContent =""
+      // `${filteredOptions.length}`;
+  }
+
+  if (selectedCount) {
+    selectedCount.textContent =
+      String(defectReasonState.selected.size);
+  }
+
+  if (selectedText) {
+  const selectedLabels = Array
+  .from(defectReasonState.selected)
+  .map(value => {
+    const option = DEFECT_REASON_OPTIONS.find(
+      item => item.value === value
+    );
+
+    return option
+      ? ti(option.titleKey)
+      : value;
+  });
+
+selectedText.textContent = selectedLabels.length
+  ? selectedLabels.join(" â€¢ ")
+  : ti("defect_reason.no_selection");
+  }
+
+  if (!filteredOptions.length) {
+    list.innerHTML = "";
+    list.classList.add("hidden");
+    empty?.classList.remove("hidden");
+    return;
+  }
+
+  list.classList.remove("hidden");
+  empty?.classList.add("hidden");
+
+  list.innerHTML = filteredOptions.map(option => {
+    const selected = defectReasonState.selected.has(option.value);
+
+    return `
+      <button
+        type="button"
+        class="defect-reason-option ${selected ? "is-selected" : ""}"
+        data-defect-id="${escapeDefectHTML(option.id)}"
+        aria-pressed="${selected ? "true" : "false"}"
+      >
+        <span class="defect-option-code">
+          ${escapeDefectHTML(option.code)}
+        </span>
+
+        <span class="defect-option-content">
+<strong>
+  ${escapeDefectHTML(ti(option.titleKey))}
+</strong>
+        </span>
+
+        <span class="defect-option-check">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m5 12 4 4L19 6"></path>
+          </svg>
+        </span>
+      </button>
+    `;
+  }).join("");
+}
+
+function openDefectReasonModal(input) {
+  const modal = document.getElementById("defect-reason-modal");
+  const search = document.getElementById("defect-reason-search");
+
+  if (!modal || !input) return;
+
+  defectReasonState.activeInput = input;
+
+  defectReasonState.selected = new Set(
+    parseDefectReasonsFromInput(input)
+  );
+
+  if (search) {
+    search.value = "";
+  }
+
+  renderDefectReasonOptions();
+
+  modal.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+
+  requestAnimationFrame(() => {
+    search?.focus();
+  });
+}
+
+function closeDefectReasonModal() {
+  const modal = document.getElementById("defect-reason-modal");
+
+  if (!modal) return;
+
+  modal.classList.add("hidden");
+  document.body.style.overflow = "";
+
+  const currentInput = defectReasonState.activeInput;
+
+  defectReasonState.activeInput = null;
+  defectReasonState.selected = new Set();
+
+  currentInput?.focus();
+}
+
+
+function syncDefectReasonsToActiveInput() {
+  const input = defectReasonState.activeInput;
+  if (!input) return;
+
+  const selectedValues = DEFECT_REASON_OPTIONS
+    .filter(option =>
+      defectReasonState.selected.has(option.value)
+    )
+    .map(option => option.value);
+
+  const selectedLabels = DEFECT_REASON_OPTIONS
+    .filter(option =>
+      defectReasonState.selected.has(option.value)
+    )
+    .map(option => ti(option.titleKey));
+
+  // Hiá»ƒn thá»‹ theo ngĂ´n ngá»¯
+  input.value = selectedLabels.join(", ");
+
+  // LÆ°u mĂ£ cá»‘ Ä‘á»‹nh
+  input.dataset.selectedReasons =
+    JSON.stringify(selectedValues);
+
+  updateDefectInputAppearance(input);
+
+  input.dispatchEvent(
+    new Event("change", { bubbles: true })
+  );
+}
+
+function refreshDefectReasonLanguage() {
+  document
+    .querySelectorAll(".defect-reason-input")
+    .forEach(input => {
+      let selectedValues = [];
+
+      try {
+        selectedValues = JSON.parse(
+          input.dataset.selectedReasons || "[]"
+        );
+      } catch {
+        selectedValues = [];
+      }
+
+      input.value = selectedValues
+        .map(value => {
+          const option = DEFECT_REASON_OPTIONS.find(
+            item => item.value === value
+          );
+
+          return option
+            ? ti(option.titleKey)
+            : value;
+        })
+        .join(", ");
+
+      updateDefectInputAppearance(input);
+    });
+
+  const modal =
+    document.getElementById("defect-reason-modal");
+
+  if (modal && !modal.classList.contains("hidden")) {
+    renderDefectReasonOptions();
+  }
+}
+function toggleDefectReason(optionId) {
+  const option = DEFECT_REASON_OPTIONS.find(
+    item => item.id === optionId
+  );
+
+  if (!option) return;
+
+  if (defectReasonState.selected.has(option.value)) {
+    defectReasonState.selected.delete(option.value);
+  } else {
+    defectReasonState.selected.add(option.value);
+  }
+
+  renderDefectReasonOptions();
+
+  // Quan trá»ng: chá»n lĂ  ghi ngay vĂ o input tháº­t
+  syncDefectReasonsToActiveInput();
+}
+
+function confirmDefectReasons() {
+  syncDefectReasonsToActiveInput();
+  closeDefectReasonModal();
+}
+
+function clearDefectReasonSelection() {
+  defectReasonState.selected.clear();
+  renderDefectReasonOptions();
+}
+
+function initDefectReasonPicker() {
+  if (window.__DEFECT_REASON_PICKER_INITIALIZED__) return;
+  window.__DEFECT_REASON_PICKER_INITIALIZED__ = true;
+
+  const modal = document.getElementById("defect-reason-modal");
+  const list = document.getElementById("defect-reason-list");
+  const search = document.getElementById("defect-reason-search");
+
+  if (!modal) {
+    console.warn("[Defect reason] Modal HTML not found");
+    return;
+  }
+
+  document.querySelectorAll(".defect-reason-input")
+    .forEach(input => {
+      input.readOnly = true;
+
+      /*
+       * Äá»“ng bá»™ dá»¯ liá»‡u khi load chi tiáº¿t tá»« database.
+       * loadInspectionDetail() cá»§a báº¡n cĂ³ dispatch input event,
+       * nĂªn Ä‘oáº¡n nĂ y sáº½ tá»± cháº¡y sau khi dá»¯ liá»‡u Ä‘Æ°á»£c Ä‘á»• vĂ o.
+       */
+      input.addEventListener("input", () => {
+        const values = parseDefectReasonsFromInput(input);
+
+        input.dataset.selectedReasons =
+          JSON.stringify(values);
+
+        updateDefectInputAppearance(input);
+      });
+
+      input.addEventListener("click", () => {
+        openDefectReasonModal(input);
+      });
+
+      input.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+
+        event.preventDefault();
+        openDefectReasonModal(input);
+      });
+
+      updateDefectInputAppearance(input);
+    });
+
+  /*
+   * Nháº¥n vĂ o nĂºt mÅ©i tĂªn bĂªn cáº¡nh input.
+   */
+  document.querySelectorAll(".defect-picker-shell")
+    .forEach(shell => {
+      shell.addEventListener("click", event => {
+        const input = shell.querySelector(".defect-reason-input");
+
+        if (!input) return;
+
+        /*
+         * Input Ä‘Ă£ cĂ³ click riĂªng nĂªn trĂ¡nh má»Ÿ hai láº§n.
+         */
+        if (event.target === input) return;
+
+        openDefectReasonModal(input);
+      });
+    });
+
+  list?.addEventListener("click", event => {
+    const optionButton = event.target.closest(
+      "[data-defect-id]"
+    );
+
+    if (!optionButton) return;
+
+    toggleDefectReason(
+      optionButton.dataset.defectId
+    );
+  });
+
+  search?.addEventListener("input", () => {
+    renderDefectReasonOptions();
+  });
+
+  document.getElementById("defect-reason-confirm")
+    ?.addEventListener("click", confirmDefectReasons);
+
+  document.getElementById("defect-reason-clear")
+    ?.addEventListener("click", clearDefectReasonSelection);
+
+  document.getElementById("defect-reason-cancel")
+    ?.addEventListener("click", closeDefectReasonModal);
+
+  document.getElementById("defect-modal-close")
+    ?.addEventListener("click", closeDefectReasonModal);
+
+  modal.querySelectorAll("[data-defect-modal-close]")
+    .forEach(element => {
+      element.addEventListener(
+        "click",
+        closeDefectReasonModal
+      );
+    });
+
+  document.addEventListener("keydown", event => {
+    if (
+      event.key === "Escape" &&
+      !modal.classList.contains("hidden")
+    ) {
+      closeDefectReasonModal();
+    }
+
+    /*
+     * Ctrl + Enter Ä‘á»ƒ xĂ¡c nháº­n nhanh.
+     */
+    if (
+      event.key === "Enter" &&
+      event.ctrlKey &&
+      !modal.classList.contains("hidden")
+    ) {
+      event.preventDefault();
+      confirmDefectReasons();
+    }
+  });
+}
+
+window.openDefectReasonModal = openDefectReasonModal;
+window.closeDefectReasonModal = closeDefectReasonModal;
+window.initDefectReasonPicker = initDefectReasonPicker;
+
 window.addEventListener("app:ready", async() => {
   const excelMain = document.getElementById("btn-export-excel-main");
 const excelMenu = document.querySelector("#excel-dropdown .toolbar-dropdown-menu");
-
+initDefectReasonPicker();
 excelMain?.addEventListener("click", (e)=>{
   e.stopPropagation();
   excelMenu?.classList.toggle("hidden");
@@ -2447,7 +3644,7 @@ document.addEventListener("click", async (e) => {
   if (!btn) return;
 
   if (!DETAIL_MODE) {
-    alert("Chưa mở / lưu RI");
+    alert("ChÆ°a má»Ÿ / lÆ°u RI");
     return;
   }
 
@@ -2463,7 +3660,7 @@ document.addEventListener("click", async (e) => {
 
     if (!res?.success) throw new Error(res?.message || "Check tem fail");
 
-    // 🔥 MỞ MODAL + ĐỔ DATA
+    // đŸ”¥ Má» MODAL + Äá»” DATA
     const modal = document.getElementById("check-tem-modal");
     modal?.classList.remove("hidden");
     modal?.classList.add("flex");
@@ -2480,14 +3677,14 @@ document.addEventListener("click", async (e) => {
  bindQcHotkeysModal(); 
   renderQcHotkeySettings();
 
-  // 🚫 Form mới → disable toàn bộ nút phụ
+  // đŸ« Form má»›i â†’ disable toĂ n bá»™ nĂºt phá»¥
 setRIButtonsEnabled(false);
 
 initLanguageSelect();
       const lang = localStorage.getItem('app_lang') || 'en';
 
   await applyLanguage(lang);
-
+  await initInspectionCategoryDropdown();
 
     const form = document.getElementById('item-check-form');
   if (form) {
@@ -2512,24 +3709,24 @@ themeToggle.addEventListener('change', () => {
   document
   .querySelector('input[name="RI_R_qty"]')
   ?.addEventListener('input', updateTotalsAndPercent);
-  // ===== INIT 1 LẦN DUY NHẤT =====
+  // ===== INIT 1 Láº¦N DUY NHáº¤T =====
 
   initEnterNextField();
   initLabelLang();
   ensureModalInBody();
 
   initUserInfo();
-  renderMaterialGradeTable();
-  bindMaterialGradeEvents();
-  updateTotalsAndPercent();
-
+renderMaterialGradeTable();
+bindMaterialGradeEvents();
+updateTotalsAndPercent();
+bindDefectTableEvents();
   bindSidebarEvents();
   bindTCEvents?.();
   bindRemarkSignature?.();
 
   
 
-  autoUpdateRI(); // sinh RI ngay lần đầu
+  autoUpdateRI(); // sinh RI ngay láº§n Ä‘áº§u
 
   // session info
   const session = window.kbAPI.getSession?.();
@@ -2607,7 +3804,7 @@ document.querySelectorAll('.layout-btn').forEach(btn=>{
     const layout = btn.dataset.layout;
     localStorage.setItem('app_layout', layout);
 
-    // gọi main reload layout
+    // gá»i main reload layout
     window.kbAPI.changeLayout(layout);
   };
 });
@@ -2619,49 +3816,49 @@ document.addEventListener("click", async (e) => {
   const btn = e.target.closest("#btn-export-qc-summary");
   if (!btn) return;
 
-  // ✅ giống 2 nút excel cũ: chưa mở/lưu RI thì khóa
+  // âœ… giá»‘ng 2 nĂºt excel cÅ©: chÆ°a má»Ÿ/lÆ°u RI thĂ¬ khĂ³a
   if (!DETAIL_MODE) {
-    (window.showToastWarning ? showToastWarning("Vui lòng lưu/mở RI trước khi xuất Excel") : alert("Vui lòng lưu/mở RI trước khi xuất Excel"));
+    (window.showToastWarning ? showToastWarning("Vui lĂ²ng lÆ°u/má»Ÿ RI trÆ°á»›c khi xuáº¥t Excel") : alert("Vui lĂ²ng lÆ°u/má»Ÿ RI trÆ°á»›c khi xuáº¥t Excel"));
     return;
   }
 
   const riNo = document.querySelector("#RI_no")?.value?.trim();
   if (!riNo) {
-    (window.showToastWarning ? showToastWarning("Chưa có RI_no") : alert("Chưa có RI_no"));
+    (window.showToastWarning ? showToastWarning("ChÆ°a cĂ³ RI_no") : alert("ChÆ°a cĂ³ RI_no"));
     return;
   }
 
-  // nếu đang disabled bởi setRIButtonsEnabled hoặc đang chạy export -> bỏ qua
+  // náº¿u Ä‘ang disabled bá»Ÿi setRIButtonsEnabled hoáº·c Ä‘ang cháº¡y export -> bá» qua
   if (btn.disabled) return;
 
   const oldHtml = btn.innerHTML;
 
-  // ✅ disable khi đang export
+  // âœ… disable khi Ä‘ang export
   btn.disabled = true;
   btn.classList.add("opacity-60", "cursor-not-allowed", "pointer-events-none");
 
   try {
-    showLoading?.("Đang xuất QC Summary...", 15, `RI: ${riNo}`);
+    showLoading?.("Äang xuáº¥t QC Summary...", 15, `RI: ${riNo}`);
 
     const res = await window.kbAPI.exportQcSummaryExcel(riNo);
     hideLoading?.();
 
     if (res?.canceled) {
-      showToastWarning ? showToastWarning("Đã hủy xuất Excel") : alert("Đã hủy xuất Excel");
+      showToastWarning ? showToastWarning("ÄĂ£ há»§y xuáº¥t Excel") : alert("ÄĂ£ há»§y xuáº¥t Excel");
       return;
     }
 
     if (res?.success) {
-      showToastSuccess ? showToastSuccess(res?.message || "Xuất Excel thành công") : alert(res?.message || "Xuất Excel thành công");
+      showToastSuccess ? showToastSuccess(res?.message || "Xuáº¥t Excel thĂ nh cĂ´ng") : alert(res?.message || "Xuáº¥t Excel thĂ nh cĂ´ng");
     } else {
-      showToastError ? showToastError(res?.message || "Xuất Excel thất bại") : alert(res?.message || "Xuất Excel thất bại");
+      showToastError ? showToastError(res?.message || "Xuáº¥t Excel tháº¥t báº¡i") : alert(res?.message || "Xuáº¥t Excel tháº¥t báº¡i");
     }
   } catch (err) {
     hideLoading?.();
     const msg = err?.message || String(err);
-    showToastError ? showToastError(`Xuất Excel lỗi: ${msg}`) : alert(`Xuất Excel lỗi: ${msg}`);
+    showToastError ? showToastError(`Xuáº¥t Excel lá»—i: ${msg}`) : alert(`Xuáº¥t Excel lá»—i: ${msg}`);
   } finally {
-    // ✅ trả nút về đúng trạng thái disable chung (giống 2 nút excel cũ)
+    // âœ… tráº£ nĂºt vá» Ä‘Ăºng tráº¡ng thĂ¡i disable chung (giá»‘ng 2 nĂºt excel cÅ©)
     btn.innerHTML = oldHtml;
     btn.disabled = false;
   btn.classList.remove(

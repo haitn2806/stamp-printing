@@ -523,6 +523,9 @@ document.getElementById("excel-sole-save")?.addEventListener("click", async () =
     const keyword = input?.value?.trim() || "";
     console.log("search keyword:", keyword);
 
+
+    
+
     // TODO: gọi API search ở đây
     // vd:
     // window.kbAPI.searchSomething(keyword)

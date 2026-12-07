@@ -427,12 +427,16 @@ document.getElementById('btn-export-excel')?.addEventListener('click', async () 
       showToastError?.('No data to export');
       return;
     }
-
+const currentLang =
+  localStorage.getItem("app_lang") || "en";
+    console.log(currentLang,'resultresultresult')
     const result = await window.kbAPI.exportExcel({
       template: 'deckers',          // 🔥 KHÁC DUY NHẤT
       inspection: detail.inspection,
       records: detail.records || [],
+      lang: currentLang
     });
+
 
     if (result?.success) {
       showToastSuccess?.('Deckers Excel exported successfully');

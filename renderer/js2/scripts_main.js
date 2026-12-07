@@ -11,16 +11,16 @@
 function formatReleaseNotes(notes){
   if(!notes) return "<em>No release notes</em>";
 
-  // electron-updater có thể trả array
+  // electron-updater cĂ³ thá»ƒ tráº£ array
   if(Array.isArray(notes)){
-    return notes.map(n=>`<div>• ${n.note}</div>`).join("");
+    return notes.map(n=>`<div>â€¢ ${n.note}</div>`).join("");
   }
 
-  // string markdown thường
+  // string markdown thÆ°á»ng
   return String(notes)
     .replace(/\r?\n/g, "<br>")
     .replace(/^### (.*)$/gm, "<b>$1</b>")
-    .replace(/^- /gm, "• ");
+    .replace(/^- /gm, "â€¢ ");
 }
 
 function ti(key, params = {}) {
@@ -29,6 +29,131 @@ function ti(key, params = {}) {
     s = s.replaceAll(`{{${k}}}`, params[k]);
   });
   return s;
+}
+
+
+const CATEGORY_FIELD_BY_RM_TYPE = Object.freeze({
+  A: 'iwha', B: 'iwhb', C: 'iwhc', D: 'iwhd'
+});
+let categoryLoadSequence = 0;
+
+async function loadInspectionCategories(rmType, selectedValue = '') {
+  const select = document.getElementById('category-select');
+  if (!select) return;
+
+  const sequence = ++categoryLoadSequence;
+  const type = String(rmType || '').trim().toUpperCase();
+  if (!CATEGORY_FIELD_BY_RM_TYPE[type]) {
+    select.replaceChildren(new Option('--', ''));
+    return;
+  }
+
+  select.disabled = true;
+  select.replaceChildren(new Option('Loading...', ''));
+  try {
+    const ctx = await window.kbAPI.getAppContext?.();
+    const lang = localStorage.getItem('app_lang') || ctx?.lang || 'en';
+    const rows = await window.kbAPI.getInspectionCategories({ rmType: type, lang });
+    if (sequence !== categoryLoadSequence) return;
+
+    select.replaceChildren(new Option('--', ''));
+    (Array.isArray(rows) ? rows : []).forEach(row => {
+      if (row?.value == null || String(row.value).trim() === '') return;
+      const option = new Option(row.label || row.value, row.value);
+      option.dataset.labelEn = row.labelEn || '';
+      select.add(option);
+    });
+    if (selectedValue && !Array.from(select.options).some(o => o.value === String(selectedValue))) {
+      select.add(new Option(String(selectedValue), String(selectedValue)));
+    }
+    select.value = selectedValue == null ? '' : String(selectedValue);
+  } catch (error) {
+    if (sequence !== categoryLoadSequence) return;
+    console.error('[loadInspectionCategories]', error);
+    select.replaceChildren(new Option('--', ''));
+  } finally {
+    if (sequence === categoryLoadSequence) select.disabled = false;
+  }
+}
+
+function normalizeCategoryMatchText(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim();
+}
+
+function autoSelectInspectionCategory() {
+  const select = document.getElementById('category-select');
+  const materialName = document.getElementById('RI_mat_ename')?.value || '';
+  if (!select || select.value || !materialName.trim()) return '';
+
+  const normalizedName = normalizeCategoryMatchText(materialName);
+  const materialTokens = new Set(normalizedName.split(/\s+/).filter(Boolean));
+
+  // Business rule: if the English material name contains Softee, select Suede.
+  if (materialTokens.has('SOFTEE')) {
+    const suedeOption = Array.from(select.options).find(option => {
+      if (!option.value) return false;
+      const searchText = normalizeCategoryMatchText(
+        `${option.dataset.labelEn || ''} ${option.value}`
+      );
+      return searchText.split(/\s+/).includes('SUEDE');
+    });
+    if (suedeOption) {
+      select.value = suedeOption.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return suedeOption.value;
+    }
+  }
+
+  const ignoredWords = new Set(['A', 'AN', 'THE', 'FOR', 'OF', 'AND', 'MATERIAL', 'MATERIALS', 'ETC']);
+  let bestOption = null;
+  let bestScore = 0;
+
+  for (const option of select.options) {
+    if (!option.value) continue;
+    const englishLabel = option.dataset.labelEn ||
+      option.value.replace(/^IWH[A-D]?_/i, '').replace(/_/g, ' ');
+    const categoryTokens = normalizeCategoryMatchText(englishLabel)
+      .split(/\s+/)
+      .filter(token => token && !ignoredWords.has(token));
+    if (!categoryTokens.length) continue;
+
+    const matchedCount = categoryTokens.filter(token => materialTokens.has(token)).length;
+    if (!matchedCount) continue;
+
+    const score = matchedCount / categoryTokens.length +
+      (matchedCount === categoryTokens.length ? 0.35 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestOption = option;
+    }
+  }
+
+  if (bestOption && bestScore >= 0.45) {
+    select.value = bestOption.value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return bestOption.value;
+  }
+  return '';
+}
+
+function initInspectionCategoryDropdown() {
+  const rmTypeInput = document.getElementById('rm-type-field');
+  const categorySelect = document.getElementById('category-select');
+  if (!rmTypeInput || !categorySelect || rmTypeInput.dataset.categoryBound === '1') return;
+
+  rmTypeInput.dataset.categoryBound = '1';
+  rmTypeInput.addEventListener('change', async () => {
+    await loadInspectionCategories(rmTypeInput.value, '');
+    autoSelectInspectionCategory();
+  });
+  return loadInspectionCategories(rmTypeInput.value || 'A').then(() => {
+    autoSelectInspectionCategory();
+  });
 }
 
 function fmtYMDSlash(v){
@@ -51,7 +176,7 @@ async function renderUserFactory() {
     if (!el) return;
     if (!el2) return;
 
-    const name = FACTORY_NAME[f] || f || '—';
+    const name = FACTORY_NAME[f] || f || 'â€”';
 
 
     el.innerHTML = `<span>Factory ${name}</span>`;
@@ -83,11 +208,11 @@ function lockTC_PO() {
 }
 
 let materialData = [];
-let lastFetchKey = "";   // ✅ PHẢI CÓ
+let lastFetchKey = "";   // âœ… PHáº¢I CĂ“
 
   if (window.__INSPECTION_MAIN_INIT__) return;
   window.__INSPECTION_MAIN_INIT__ = true;
-  // cache serial theo từng phút
+  // cache serial theo tá»«ng phĂºt
 let riSerialCache = {
   minute: '',
   serial: 0
@@ -110,7 +235,7 @@ function formatNowMinute() {
 function generateRIbillCode() {
   const minute = formatNowMinute();
 
-  // sang phút mới → reset serial
+  // sang phĂºt má»›i â†’ reset serial
   if (riSerialCache.minute !== minute) {
     riSerialCache.minute = minute;
     riSerialCache.serial = 1;
@@ -119,7 +244,7 @@ function generateRIbillCode() {
   }
 
   if (riSerialCache.serial > 99) {
-    throw new Error('Đã vượt quá 99 mã trong cùng một phút');
+    throw new Error('ÄĂ£ vÆ°á»£t quĂ¡ 99 mĂ£ trong cĂ¹ng má»™t phĂºt');
   }
 
   return `RI${minute}${pad(riSerialCache.serial)}`;
@@ -128,7 +253,7 @@ function autoUpdateRI() {
   if (DETAIL_MODE) return;
 
   const riInput = document.getElementById('RI_no');
-  if (!riInput ) return; // 🔒 CHỐT
+  if (!riInput ) return; // đŸ”’ CHá»T
 
   try {
     riInput.value = generateRIbillCode();
@@ -141,7 +266,7 @@ if (window.__RI_AUTO_TIMER__) clearInterval(window.__RI_AUTO_TIMER__);
 window.__RI_AUTO_TIMER__ = setInterval(autoUpdateRI, 3000);
   // ========= Helpers =========
 window.dragEvent = window.dragEvent || function dragEvent(e) {
-  // stub để không crash
+  // stub Ä‘á»ƒ khĂ´ng crash
   // console.log('dragEvent stub', e?.type);
 };
   let DETAIL_MODE = false;
@@ -173,7 +298,7 @@ function setRidTotalQty(value) {
 window.setRidTotalQty = setRidTotalQty;
 
   function toastError(msg) {
-    // Nếu bạn chưa tích hợp Swal trong Electron thì dùng alert cho chắc
+    // Náº¿u báº¡n chÆ°a tĂ­ch há»£p Swal trong Electron thĂ¬ dĂ¹ng alert cho cháº¯c
     alert(msg);
   }
 const RI_ACTION_BUTTON_IDS = [
@@ -182,6 +307,205 @@ const RI_ACTION_BUTTON_IDS = [
   '#btn-export-excel',
   '#btn-export-deckers'
 ];
+
+// ======================================================
+// AQL 2.5 - SAMPLE QUANTITY THEO QIP/VI/18/01
+// ======================================================
+const AQL_2_5_SAMPLE_MATRIX = Object.freeze([
+  { min: 2,      max: 8,        sample: 2 },
+  { min: 9,      max: 15,       sample: 3 },
+  { min: 16,     max: 25,       sample: 5 },
+  { min: 26,     max: 50,       sample: 8 },
+  { min: 51,     max: 90,       sample: 13 },
+  { min: 91,     max: 150,      sample: 20 },
+  { min: 151,    max: 280,      sample: 32 },
+  { min: 281,    max: 500,      sample: 50 },
+  { min: 501,    max: 1200,     sample: 80 },
+  { min: 1201,   max: 3200,     sample: 125 },
+  { min: 3201,   max: 10000,    sample: 200 },
+  { min: 10001,  max: 35000,    sample: 315 },
+  { min: 35001,  max: 70000,    sample: 500 },
+  { min: 70001,  max: 120000,   sample: 800 },
+  { min: 120001, max: 170000,   sample: 1250 },
+  { min: 170001, max: Infinity, sample: 2000 },
+]);
+
+function getAql25Rule(supplierQty) {
+  const qty = Number(supplierQty);
+  if (!Number.isFinite(qty) || qty < 2) return null;
+
+  // Náº¿u sá»‘ lÆ°á»£ng cĂ³ pháº§n tháº­p phĂ¢n thĂ¬ lĂ m trĂ²n lĂªn má»©c an toĂ n hÆ¡n.
+  const roundedQty = Math.ceil(qty);
+  return AQL_2_5_SAMPLE_MATRIX.find(
+    rule => roundedQty >= rule.min && roundedQty <= rule.max
+  ) || null;
+}
+
+function getAql25SampleQty(supplierQty) {
+  return getAql25Rule(supplierQty)?.sample || 0;
+}
+
+function ensureAql25UI() {
+  if (document.getElementById('aql-2-5-block')) return true;
+
+  const supplierInput = document.getElementById('po-purchase-qty-display');
+  if (!supplierInput) return false;
+
+  const supplierBlock = supplierInput.closest('.mt-3') || supplierInput.parentElement;
+  if (!supplierBlock?.parentElement) return false;
+
+  const wrapper = document.createElement('div');
+  wrapper.id = 'aql-2-5-block';
+  wrapper.className = 'mt-3';
+  wrapper.innerHTML = `
+    <div class="mb-1.5 flex items-center justify-between gap-2">
+      <label for="aql-2-5-qty" class="block text-sm font-medium text-gray-700">
+        AQL 2.5
+      </label>
+      <button
+        type="button"
+        id="btn-toggle-aql-2-5"
+        aria-pressed="false"
+        class="inline-flex min-w-[118px] items-center justify-center gap-2 rounded-lg border-2 border-red-400 bg-red-50 px-3 py-1.5 text-xs font-extrabold text-red-700 shadow-sm transition-all duration-200 hover:border-red-500 hover:bg-red-100 focus:outline-none focus:ring-4 focus:ring-red-200 active:scale-95"
+      >
+        <span class="h-2.5 w-2.5 rounded-full bg-red-500 shadow-sm"></span>
+        <span>AQL 2.5: OFF</span>
+      </button>
+    </div>
+    <input
+      type="number"
+      id="aql-2-5-qty"
+      min="0"
+      step="1"
+      value="0"
+      class="hidden w-full h-11 md:h-12 rounded-xl border border-gray-300 bg-white px-3 py-2 text-base font-semibold text-gray-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+    />
+    <p id="aql-2-5-hint" class="hidden mt-1 text-xs text-slate-500">
+      
+    </p>
+  `;
+
+  supplierBlock.insertAdjacentElement('afterend', wrapper);
+  return true;
+}
+
+function isAql25AutoEnabled() {
+  return document
+    .getElementById('btn-toggle-aql-2-5')
+    ?.getAttribute('aria-pressed') === 'true';
+}
+
+function updateAql25FromSupplierQty() {
+  if (!isAql25AutoEnabled()) return;
+
+  const supplierQty = Number(
+    document.getElementById('po-purchase-qty-display')?.value || 0
+  );
+  const rule = getAql25Rule(supplierQty);
+  const aqlInput = document.getElementById('aql-2-5-qty');
+  const hint = document.getElementById('aql-2-5-hint');
+
+  if (aqlInput) aqlInput.value = rule?.sample || 0;
+
+  if (!hint) return;
+
+  if (!rule) {
+    hint.textContent = supplierQty > 0
+      ? 'PDF chÆ°a cĂ³ má»©c rĂºt máº«u cho sá»‘ lÆ°á»£ng nhá» hÆ¡n 2'
+      : '';
+    return;
+  }
+
+  const rangeText = Number.isFinite(rule.max)
+    ? `${rule.min.toLocaleString('en-US')} - ${rule.max.toLocaleString('en-US')}`
+    : `${rule.min.toLocaleString('en-US')} trá»Ÿ lĂªn`;
+
+  hint.textContent =
+    ` ${rangeText} â†’ ${rule.sample.toLocaleString('en-US')}`;
+}
+
+function setAql25AutoEnabled(enabled) {
+  const button = document.getElementById('btn-toggle-aql-2-5');
+  const aqlInput = document.getElementById('aql-2-5-qty');
+  const hint = document.getElementById('aql-2-5-hint');
+  if (!button || !aqlInput) return;
+
+  button.setAttribute('aria-pressed', String(enabled));
+  button.innerHTML = `
+    <span class="h-2.5 w-2.5 rounded-full ${enabled
+      ? 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.95)]'
+      : 'bg-red-500 shadow-sm'}"></span>
+    <span>AQL 2.5: ${enabled ? 'ON' : 'OFF'}</span>
+  `;
+
+  button.classList.toggle('border-sky-700', enabled);
+  button.classList.toggle('bg-sky-600', enabled);
+  button.classList.toggle('text-white', enabled);
+  button.classList.toggle('shadow-md', enabled);
+  button.classList.toggle('hover:border-emerald-800', enabled);
+  button.classList.toggle('hover:bg-sky-700', enabled);
+  button.classList.toggle('focus:ring-emerald-200', enabled);
+
+  button.classList.toggle('border-red-400', !enabled);
+  button.classList.toggle('bg-red-50', !enabled);
+  button.classList.toggle('text-red-700', !enabled);
+  button.classList.toggle('shadow-sm', !enabled);
+  button.classList.toggle('hover:border-red-500', !enabled);
+  button.classList.toggle('hover:bg-red-100', !enabled);
+  button.classList.toggle('focus:ring-red-200', !enabled);
+
+
+  // Chá»‰ hiá»‡n Ă´ sá»‘ lÆ°á»£ng vĂ  gá»£i Ă½ khi AQL Ä‘ang báº­t.
+  aqlInput.classList.toggle('hidden', !enabled);
+  aqlInput.classList.toggle('block', enabled);
+  if (hint) hint.classList.toggle('hidden', !enabled);
+
+  aqlInput.readOnly = enabled;
+  aqlInput.classList.toggle('border-yellow-400', enabled);
+  aqlInput.classList.toggle('bg-yellow-50', enabled);
+  aqlInput.classList.toggle('text-yellow-800', enabled);
+  aqlInput.classList.toggle('cursor-not-allowed', enabled);
+  aqlInput.classList.toggle('border-gray-300', !enabled);
+  aqlInput.classList.toggle('bg-white', !enabled);
+  aqlInput.classList.toggle('text-gray-900', !enabled);
+
+  if (enabled) {
+    updateAql25FromSupplierQty();
+  } else if (hint) {
+    hint.textContent = '';
+  }
+}
+
+function initAql25Calculator() {
+  if (!ensureAql25UI()) return;
+
+  const button = document.getElementById('btn-toggle-aql-2-5');
+  const supplierInput = document.getElementById('po-purchase-qty-display');
+  if (!button || button.dataset.aqlBound === '1') return;
+
+  button.dataset.aqlBound = '1';
+  button.addEventListener('click', () => {
+    setAql25AutoEnabled(!isAql25AutoEnabled());
+  });
+
+  supplierInput?.addEventListener('input', updateAql25FromSupplierQty);
+  supplierInput?.addEventListener('change', updateAql25FromSupplierQty);
+  setAql25AutoEnabled(false);
+}
+
+function setSupplierQuantity(value) {
+  const qty = Number(value);
+  const safeQty = Number.isFinite(qty) && qty >= 0 ? qty : 0;
+  const hidden = document.getElementById('po-purchase-qty');
+  const display = document.getElementById('po-purchase-qty-display');
+
+  if (hidden) hidden.value = safeQty;
+  if (display) display.value = safeQty;
+  updateAql25FromSupplierQty();
+}
+
+window.getAql25SampleQty = getAql25SampleQty;
+window.setSupplierQuantity = setSupplierQuantity;
 
 document
   .getElementById('container-qty-display')
@@ -287,7 +611,7 @@ function updateTotalsAndPercent() {
   let usableSum = 0;
   let weightedSum = 0;
 
-  // 1️⃣ Tính tổng usable (A → F)
+  // 1ï¸âƒ£ TĂ­nh tá»•ng usable (A â†’ F)
   rows.forEach(r => {
     const qty =
       parseFloat(document.querySelector(`input[data-row="${r}"]`)?.value) || 0;
@@ -296,7 +620,7 @@ function updateTotalsAndPercent() {
 
   sumQtyEl.textContent = usableSum.toFixed(2);
 
-  // 2️⃣ Tính % và weighted cho A → F
+  // 2ï¸âƒ£ TĂ­nh % vĂ  weighted cho A â†’ F
   rows.forEach(r => {
     const qty =
       parseFloat(document.querySelector(`input[data-row="${r}"]`)?.value) || 0;
@@ -320,12 +644,12 @@ function updateTotalsAndPercent() {
 
   sumWeightedEl.textContent = weightedSum.toFixed(2);
 
-  // 3️⃣ Reject (R) – KHÔNG tính %, KHÔNG weighted
+  // 3ï¸âƒ£ Reject (R) â€“ KHĂ”NG tĂ­nh %, KHĂ”NG weighted
   const rQty = Number(
     document.querySelector(`input[name="RI_R_qty"]`)?.value || 0
   );
 
-  // 4️⃣ Total shipment = usable + reject
+  // 4ï¸âƒ£ Total shipment = usable + reject
   if (totalShipmentEl) {
     totalShipmentEl.textContent = (usableSum + rQty).toFixed(2);
   }
@@ -335,14 +659,14 @@ function updateTotalsAndPercent() {
 
 
 
-// quan trọng: expose ra global cho inline handler / chỗ khác gọi được
+// quan trá»ng: expose ra global cho inline handler / chá»— khĂ¡c gá»i Ä‘Æ°á»£c
 window.updateTotalsAndPercent = updateTotalsAndPercent;
 
 
 
   // ========= 2) Multi-language label =========
 
-  const LABELS = {
+   const LABELS = {
     matname: { zh: "材料名稱", vi: "Tên nguyên liệu", km: "ឈ្មោះសម្ភារះ", en: "Material Name" },
     color:   { zh: "顏色", vi: "Màu sắc", km: "ពណ៌", en: "Color" },
     qty:     { zh: "數量", vi: "Số lượng", km: "ចំនួន", en: "Quantity" },
@@ -380,11 +704,10 @@ const oldMatCode = document.querySelector('[name="RI_mat_oldcode"]')?.value.trim
         return;
       }
         if (key === "color") {
-            // Cập nhật phần màu sắc với giá trị oldMatCode vẫn giữ lại
+            // Cáº­p nháº­t pháº§n mĂ u sáº¯c vá»›i giĂ¡ trá»‹ oldMatCode váº«n giá»¯ láº¡i
             const colorLabel = document.getElementById('preview-color-label');
             if (colorLabel) {
-                colorLabel.textContent = `${(lang === 'vi' ? 'Màu sắc' : (lang === 'km' ? 'ពណ៌' : '顏色'))}: (${oldMatCode})`;
-            }
+colorLabel.textContent = `${(lang === 'vi' ? 'Màu sắc' : (lang === 'km' ? 'ពណ៌' : '顏色'))}: (${oldMatCode})`;            }
             return;
         }
       if (key === "matname") {
@@ -399,7 +722,7 @@ const oldMatCode = document.querySelector('[name="RI_mat_oldcode"]')?.value.trim
         el.innerHTML = `<div><span class="zh">${zh}</span><span class="vn">${other}</span></div>`;
         return;
       }
-        if (key === "defect") {
+      if (key === "defect") {
         el.innerHTML = `<div><span class="zh">${zh}</span><span class="vnbx">${other}</span></div>`;
         return;
       }
@@ -431,55 +754,70 @@ function setRIButtonsEnabled(enabled) {
 
 
 function convertDateString(dateString) {
-  // Tạo đối tượng Date từ chuỗi ngày
+  // Táº¡o Ä‘á»‘i tÆ°á»£ng Date tá»« chuá»—i ngĂ y
   const date = new Date(dateString);
   
-  // Kiểm tra nếu ngày không hợp lệ
+  // Kiá»ƒm tra náº¿u ngĂ y khĂ´ng há»£p lá»‡
   if (isNaN(date)) {
     console.error("Invalid date string");
     return "";
   }
   
-  // Lấy năm, tháng và ngày với định dạng "yyyy-MM-dd"
+  // Láº¥y nÄƒm, thĂ¡ng vĂ  ngĂ y vá»›i Ä‘á»‹nh dáº¡ng "yyyy-MM-dd"
   const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, '0');  // Tháng từ 0 đến 11, phải cộng thêm 1
-  const dd = String(date.getDate()).padStart(2, '0');  // Đảm bảo ngày có 2 chữ số
+  const mm = String(date.getMonth() + 1).padStart(2, '0');  // ThĂ¡ng tá»« 0 Ä‘áº¿n 11, pháº£i cá»™ng thĂªm 1
+  const dd = String(date.getDate()).padStart(2, '0');  // Äáº£m báº£o ngĂ y cĂ³ 2 chá»¯ sá»‘
   
-  // Trả về giá trị theo định dạng "yyyy-MM-dd"
+  // Tráº£ vá» giĂ¡ trá»‹ theo Ä‘á»‹nh dáº¡ng "yyyy-MM-dd"
   return `${yyyy}-${mm}-${dd}`;
 }
 
 
+let inspectionDetailLoadSequence = 0;
+
 async function loadInspectionDetail(ri_no) {
+  const loadSequence = ++inspectionDetailLoadSequence;
+
   clearInterval(window.__RI_AUTO_TIMER__);
   DETAIL_MODE = true;
   lockTC_PO();
   setLoading(true);
 
+  initAql25Calculator();
+  setAql25AutoEnabled(false);
+
   try {
     if (!window.kbAPI?.getInspectionDetail) {
-      throw new Error("kbAPI.getInspectionDetail chưa được expose trong preload.js");
+      throw new Error("kbAPI.getInspectionDetail chÆ°a Ä‘Æ°á»£c expose trong preload.js");
     }
 
     const data = await window.kbAPI.getInspectionDetail(ri_no);
+    if (loadSequence !== inspectionDetailLoadSequence) return;
+
     window.__INSPECTION_DETAIL_CACHE__ = data;
     DETAIL_MODE = true;
 setRIButtonsEnabled(true);
     setLoading(false);
+    if (!data?.inspection) {
+      toastError("KhĂ´ng tĂ¬m tháº¥y dá»¯ liá»‡u");
+      return;
+    }
+
 const cbFix = document.querySelector('input[type="checkbox"][name="RI_ischanged"]');
 if (cbFix) {
   cbFix.checked = Number(data.inspection.RI_ischanged) === 1;
 }
-    if (!data?.inspection) {
-      toastError("Không tìm thấy dữ liệu");
-      return;
-    }
-    // ✅ Tổng số lượng hàng kiểm = tổng RID_qty trong bảng det
+    // âœ… Tá»•ng sá»‘ lÆ°á»£ng hĂ ng kiá»ƒm = tá»•ng RID_qty trong báº£ng det
 const totalRidQty = Array.isArray(data?.sizes)
   ? data.sizes.reduce((sum, row) => sum + (Number(row.qty) || 0), 0)
   : 0;
 
 setRidTotalQty(totalRidQty);
+  const savedRmType = data.inspection?.RM_type || 'A';
+  const rmTypeField = document.getElementById('rm-type-field');
+  if (rmTypeField) rmTypeField.value = savedRmType;
+  await loadInspectionCategories(savedRmType, data.inspection?.category || '');
+
   const riDate = convertDateString(data?.inspection?.RI_date) || '';
   const riii = document.getElementById("RI_date");
   if (riii) riii.value = riDate;
@@ -491,15 +829,15 @@ setRidTotalQty(totalRidQty);
 
       let val = data.inspection[key] ?? "";
 
-      // ✅ 1) Checkbox: chỉ xử lý nếu input hiện tại là checkbox
-      // ✅ 2) Date input: convert format DB -> YYYY-MM-DD
+      // âœ… 1) Checkbox: chá»‰ xá»­ lĂ½ náº¿u input hiá»‡n táº¡i lĂ  checkbox
+      // âœ… 2) Date input: convert format DB -> YYYY-MM-DD
       if (input.type === "date") {
         input.value = convertDateString(val);
         input.dispatchEvent(new Event("change", { bubbles: true }));
         return;
       }
 
-      // ✅ 3) Select
+      // âœ… 3) Select
       if (input.tagName === "SELECT") {
         if (val && !Array.from(input.options).some((opt) => opt.value == val)) {
           const opt = document.createElement("option");
@@ -512,26 +850,24 @@ setRidTotalQty(totalRidQty);
         return;
       }
 
-      // ✅ 4) Default input/textarea
+      // âœ… 4) Default input/textarea
       input.value = val;
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
 
-   // 🔧 FIX RI material name
-if (data.inspection?.RI_mat_fullname) {
-  const cn = document.getElementById("mat_fullname");
-  if (cn) cn.value = data.inspection.RI_mat_fullname;
+   // đŸ”§ FIX RI material name
+const inspection = data.inspection;
+const materialCN = document.getElementById('RI_mat_name') || document.getElementById('mat_fullname');
+const materialEN = document.getElementById('RI_mat_ename') || document.getElementById('mat_fullename');
+if (materialCN) materialCN.value = inspection.RI_mat_name || inspection.RI_mat_fullname || '';
+if (materialEN) materialEN.value = inspection.RI_mat_ename || inspection.RI_mat_fullename || '';
+
+if (inspection.RI_mat_oldcode) {
+  const oldcode1 = document.getElementById('mat_oldcode');
+  if (oldcode1) oldcode1.value = inspection.RI_mat_oldcode;
 }
 
-if (data.inspection?.RI_mat_oldcode) {
-  const oldcode1 = document.getElementById("mat_oldcode");
-  if (oldcode1) oldcode1.value = data.inspection.RI_mat_oldcode;
-}
-
-if (data.inspection?.RI_mat_fullename) {
-  const en = document.getElementById("mat_fullename");
-  if (en) en.value = data.inspection.RI_mat_fullename;
-}
+autoSelectInspectionCategory();
 
 const vendSelect = document.getElementById('vend_code_select');
 const vendNameInput = document.getElementById('vend_name_input');
@@ -555,7 +891,7 @@ if (vendSelect && vendCode) {
 
 
 
-    // ✅ SYNC SIGNATURE PREVIEW
+    // âœ… SYNC SIGNATURE PREVIEW
     const signMap = [
       { key: 'RI_manager_sign',     imgId: 'sign-preview-manager',     hiddenId: 'sign-field-manager' },
       { key: 'RI_storekeeper_sign', imgId: 'sign-preview-storekeeper', hiddenId: 'sign-field-storekeeper' },
@@ -582,14 +918,16 @@ if (vendSelect && vendCode) {
       }
     });
 
-    // ✅ SYNC QTY FROM BACKEND
+    // âœ… SYNC QTY FROM BACKEND
     const poQty = Number(data.inspection?.RM_po_qty ?? 0);
     const contQty = Number(data.inspection?.RM_container_qty ?? 0);
 
-    const poHidden  = document.getElementById('po-purchase-qty');
-    const poDisplay = document.getElementById('po-purchase-qty-display');
-    if (poHidden)  poHidden.value  = poQty;
-    if (poDisplay) poDisplay.value = poQty;
+    setSupplierQuantity(poQty);
+
+    const isAqlEnabled = Number(
+      data.inspection?.is_aql ?? data.inspection?.IS_AQL ?? 0
+    ) === 1;
+    setAql25AutoEnabled(isAqlEnabled);
 
     const cHidden  = document.getElementById('container-qty');
     const cDisplay = document.getElementById('container-qty-display');
@@ -601,6 +939,7 @@ if (vendSelect && vendCode) {
     }, 0);
 
   } catch (err) {
+    if (loadSequence !== inspectionDetailLoadSequence) return;
     console.error(err);
     setLoading(false);
     toastError(err.message || "Load detail failed");
@@ -608,7 +947,7 @@ if (vendSelect && vendCode) {
 }
 
 
-  // expose function nếu bạn cần gọi từ nơi khác
+  // expose function náº¿u báº¡n cáº§n gá»i tá»« nÆ¡i khĂ¡c
   window.loadInspectionDetail = loadInspectionDetail;
 
 
@@ -627,13 +966,13 @@ if (poSelect) {
 
 if (poInput) {
   poInput.classList.remove('hidden');
-  poInput.readOnly = false;   // ✅ LUÔN CHO GÕ KHI MỚI VÀO
+  poInput.readOnly = false;   // âœ… LUĂ”N CHO GĂ• KHI Má»I VĂ€O
   poInput.disabled = false;
 }
 
-renderMaterialGradeTable();    // đảm bảo A–F tồn tại
-bindMaterialGradeEvents();     // bind lại input
-updateTotalsAndPercent();      // tính lại
+renderMaterialGradeTable();    // Ä‘áº£m báº£o Aâ€“F tá»“n táº¡i
+bindMaterialGradeEvents();     // bind láº¡i input
+updateTotalsAndPercent();      // tĂ­nh láº¡i
 
 
 
@@ -661,7 +1000,7 @@ function renderSidebarTable(data) {
     tbody.innerHTML = `
       <tr>
         <td colspan="9" class="text-center p-2 text-gray-500">
-          Không có dữ liệu
+          KhĂ´ng cĂ³ dá»¯ liá»‡u
         </td>
       </tr>`;
     return;
@@ -711,13 +1050,13 @@ const esc = s => String(s).replace(/[&<>"']/g, m => ({
         ${checkedQtyText}
       </span>
     </td>
-        <!-- ✅ ACTION: DELETE ICON -->
+        <!-- âœ… ACTION: DELETE ICON -->
         <td class="px-2 py-1 text-center">
           <button
             type="button"
             class="btn-delete-row"
             data-del="${row.RI_no}"
-            title="Xóa biên bản"
+            title="XĂ³a biĂªn báº£n"
           >
             <svg xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"
@@ -739,10 +1078,10 @@ const esc = s => String(s).replace(/[&<>"']/g, m => ({
     `;
   }).join('');
 
-  // 🔥 bind lại delete event (rất quan trọng)
+  // đŸ”¥ bind láº¡i delete event (ráº¥t quan trá»ng)
   tbody.querySelectorAll('button[data-del]').forEach(btn => {
     btn.addEventListener('click', e => {
-      e.stopPropagation(); // không trigger click row
+      e.stopPropagation(); // khĂ´ng trigger click row
       const ri = btn.getAttribute('data-del');
       confirmDelete?.(ri);
     });
@@ -752,7 +1091,7 @@ const esc = s => String(s).replace(/[&<>"']/g, m => ({
 
 tbody.querySelectorAll('.po-cell').forEach(el => {
   el.addEventListener('click', (e) => {
-    e.stopPropagation();             // khỏi ảnh hưởng row
+    e.stopPropagation();             // khá»i áº£nh hÆ°á»Ÿng row
     if (!tip) return;
 
     const full = el.getAttribute('data-fullpo') || '';
@@ -817,7 +1156,7 @@ if (btn && modalSetting) {
   btn.onclick = async () => {
     modalSetting.classList.remove('hidden');
 
-    // 🔥 LOAD PRINTER LIST TẠI ĐÂY
+    // đŸ”¥ LOAD PRINTER LIST Táº I ÄĂ‚Y
     await loadPrinterList();
   };
 }
@@ -827,7 +1166,7 @@ if (close && modalSetting) {
   close.onclick = () => modalSetting.classList.add('hidden');
 }
 
-// click backdrop để đóng
+// click backdrop Ä‘á»ƒ Ä‘Ă³ng
 modalSetting?.addEventListener('click', e => {
   if (e.target === modalSetting) {
     modalSetting.classList.add('hidden');
@@ -902,12 +1241,12 @@ const toggleBtn = document.getElementById('sidebar-toggle');
 const closeBtn  = document.getElementById('sidebar-close');
 
 function openSidebar(rmType = 'B') {
-      if (!sidebar) return; // 👈 CHỐT CHẶN
-  // reset filter (nếu có)
+      if (!sidebar) return; // đŸ‘ˆ CHá»T CHáº¶N
+  // reset filter (náº¿u cĂ³)
   const ids = ['filter-ri-no','filter-po','filter-vendor','filter-material','filter-date','filter-created'];
   ids.forEach(id => document.getElementById(id) && (document.getElementById(id).value = ''));
 
-  // hiện sidebar
+  // hiá»‡n sidebar
   sidebar.classList.remove('-translate-x-full');
   sidebar.classList.add('translate-x-0');
 
@@ -916,25 +1255,25 @@ function openSidebar(rmType = 'B') {
 }
 
 function closeSidebar() {
-  // reset filter (nếu có)
-    if (!sidebar) return; // 👈 CHỐT CHẶN
+  // reset filter (náº¿u cĂ³)
+    if (!sidebar) return; // đŸ‘ˆ CHá»T CHáº¶N
   const ids = ['filter-ri-no','filter-po','filter-vendor','filter-material','filter-date','filter-created'];
   ids.forEach(id => document.getElementById(id) && (document.getElementById(id).value = ''));
 
-  // ẩn sidebar
+  // áº©n sidebar
   sidebar.classList.add('-translate-x-full');
   sidebar.classList.remove('translate-x-0');
 }
 
-// gắn click
+// gáº¯n click
 // document.addEventListener('DOMContentLoaded', () => {
 //   if (toggleBtn) toggleBtn.addEventListener('click', () => openSidebar('A'));
 //   if (closeBtn)  closeBtn.addEventListener('click', closeSidebar);
 // });
 
 
-// bind sau khi DOM đã có
-// bind sau khi DOM đã có
+// bind sau khi DOM Ä‘Ă£ cĂ³
+// bind sau khi DOM Ä‘Ă£ cĂ³
 function bindSidebarEvents() {
   const toggleBtn = document.getElementById('sidebar-toggle');
   const closeBtn  = document.getElementById('sidebar-close');
@@ -945,17 +1284,17 @@ function bindSidebarEvents() {
 
   if (!tbody) return;
 
-  // Thêm sự kiện dblclick vào tbody
+  // ThĂªm sá»± kiá»‡n dblclick vĂ o tbody
   tbody.addEventListener('dblclick', function(e) {
     const row = e.target.closest('tr');
     if (!row) return;
 
-    const ri_no = row.cells?.[1]?.innerText?.trim();  // Lấy giá trị ri_no từ cột thứ 2
+    const ri_no = row.cells?.[1]?.innerText?.trim();  // Láº¥y giĂ¡ trá»‹ ri_no tá»« cá»™t thá»© 2
     if (!ri_no) return;
 
-    // Gọi hàm lấy chi tiết bản kiểm tra
+    // Gá»i hĂ m láº¥y chi tiáº¿t báº£n kiá»ƒm tra
     loadInspectionDetail?.(ri_no); 
-    closeSidebar();  // Đóng sidebar
+    closeSidebar();  // ÄĂ³ng sidebar
   });
 [
   'filter-created',
@@ -970,19 +1309,19 @@ function bindSidebarEvents() {
 });
 
 
-  // Touch hold (giữ ngón tay trên thiết bị di động)
+  // Touch hold (giá»¯ ngĂ³n tay trĂªn thiáº¿t bá»‹ di Ä‘á»™ng)
   let pressTimer = null;
   tbody.addEventListener('touchstart', function(e) {
     const row = e.target.closest('tr');
     if (!row) return;
 
     pressTimer = setTimeout(() => {
-      const ri_no = row.cells?.[1]?.innerText?.trim(); // Lấy giá trị ri_no từ cột thứ 2
+      const ri_no = row.cells?.[1]?.innerText?.trim(); // Láº¥y giĂ¡ trá»‹ ri_no tá»« cá»™t thá»© 2
       if (!ri_no) return;
 
-  setRIButtonsEnabled(true); // ✅
-      loadInspectionDetail?.(ri_no); // Gọi hàm lấy chi tiết bản kiểm tra
-      closeSidebar(); // Đóng sidebar
+  setRIButtonsEnabled(true); // âœ…
+      loadInspectionDetail?.(ri_no); // Gá»i hĂ m láº¥y chi tiáº¿t báº£n kiá»ƒm tra
+      closeSidebar(); // ÄĂ³ng sidebar
     }, 500);
   });
 
@@ -1008,7 +1347,7 @@ async function submitInspectionForm(e) {
   const form = document.getElementById('item-check-form');
   if (!form) return;
 
-  // 1️⃣ mở khóa select bị disabled
+  // 1ï¸âƒ£ má»Ÿ khĂ³a select bá»‹ disabled
   const lockedIds = ['brand_name_select', 'mat_codeone', 'vend_code_select'];
   lockedIds.forEach(id => {
     const el = document.getElementById(id);
@@ -1018,19 +1357,25 @@ async function submitInspectionForm(e) {
     }
   });
 
-  // 2️⃣ collect payload
+  // Infer only when category is blank; do not replace a manual selection.
+  autoSelectInspectionCategory();
+
+  // 2ï¸âƒ£ collect payload
   const fd = new FormData(form);
   const payload = Object.fromEntries(fd.entries());
 
-  // 🔥 FIX RI_ischanged → 0 / 1
+  // đŸ”¥ FIX RI_ischanged â†’ 0 / 1
   const cb = form.querySelector('input[name="RI_ischanged"]');
   payload.RI_ischanged = cb?.checked ? 1 : 0;
 
-  // 🔥 FORCE RI_no
+  // Báº­t AQL = 1, táº¯t AQL = 0
+  payload.is_aql = isAql25AutoEnabled() ? 1 : 0;
+
+  // đŸ”¥ FORCE RI_no
   payload.RI_no = document.getElementById('RI_no')?.value || null;
 
 
-  // 3️⃣ khóa lại select
+  // 3ï¸âƒ£ khĂ³a láº¡i select
   lockedIds.forEach(id => {
     const el = document.getElementById(id);
     if (el && el.dataset.wasDisabled === '1') {
@@ -1039,7 +1384,7 @@ async function submitInspectionForm(e) {
     }
   });
 
-  // 4️⃣ disable button
+  // 4ï¸âƒ£ disable button
   const btn = form.querySelector('button[type="submit"]');
   if (btn) {
     btn.disabled = true;
@@ -1048,7 +1393,7 @@ async function submitInspectionForm(e) {
 
   try {
     console.log('SUBMIT PAYLOAD:', payload);
-    // 👉 CHECK Ở ĐÂY:
+    // đŸ‘‰ CHECK á» ÄĂ‚Y:
     // RI_ischanged: 0 | 1
 
 await window.kbAPI.saveInspection(payload);
@@ -1056,7 +1401,7 @@ await window.kbAPI.saveInspection(payload);
 DETAIL_MODE = true;
 setRIButtonsEnabled(true);
 
-showToastSuccess('✅ Saved successfully');
+showToastSuccess('âœ… Saved successfully');
 
 const ri_no = payload.RI_no;
 
@@ -1067,7 +1412,7 @@ if (ri_no) {
 }
   } catch (err) {
     console.error(err);
-    showToastError(err?.message || '❌ Save failed');
+    showToastError(err?.message || 'âŒ Save failed');
   } finally {
     applyLanguage?.(localStorage.getItem('app_lang') || 'en');
     if (btn) {
@@ -1110,7 +1455,7 @@ if (ri_no) {
 // async function saveHistoryRecords() {
 //   const records = [];
 
-//   // lấy ri_no
+//   // láº¥y ri_no
 //   const riNoEl = document.querySelector('[name="RI_no"]');
 //   const ri_no = riNoEl ? riNoEl.value : "";
 
@@ -1124,7 +1469,7 @@ if (ri_no) {
 //     const origin = originEl ? originEl.value : "";
 //     const actual = actualEl ? actualEl.value : "";
 
-//     // bỏ qua nếu cả 2 rỗng
+//     // bá» qua náº¿u cáº£ 2 rá»—ng
 //     if (!origin && !actual) return;
 
 //     let diff = null;
@@ -1150,18 +1495,18 @@ if (ri_no) {
 //   });
 
 //   if (!records.length) {
-//     showToastSuccess("Không có dòng nào để lưu!");
+//     showToastSuccess("KhĂ´ng cĂ³ dĂ²ng nĂ o Ä‘á»ƒ lÆ°u!");
 //     return;
 //   }
 
 //   try {
 //     // IPC (fake)
 //     await window.kbAPI.saveHistory(records);
-//     showToastSuccess("✅ Saved history (fake)!");
+//     showToastSuccess("âœ… Saved history (fake)!");
 //     closeHistoryModal?.();
 //   } catch (err) {
 //     console.error(err);
-//     showToastError("❌ Lưu thất bại (fake)");
+//     showToastError("âŒ LÆ°u tháº¥t báº¡i (fake)");
 //   }
 // }
 // window.saveHistoryRecords = saveHistoryRecords;
@@ -1233,6 +1578,7 @@ window.bindRemarkSignature = bindRemarkSignature;
 
 
 function resetFullMaterialFields() {
+  if (DETAIL_MODE) return;
   const poSelect  = document.getElementById('bill-code-select');
   const poInput   = document.getElementById('bill-code-input');
   const poDisplay = document.getElementById('po-selected-display');
@@ -1260,8 +1606,8 @@ function resetFullMaterialFields() {
     brand.value = "";
   }
 
-  const matFull = document.getElementById('mat_fullname');
-  const matE = document.getElementById('mat_fullename');
+  const matFull = document.getElementById('RI_mat_name') || document.getElementById('mat_fullname');
+  const matE = document.getElementById('RI_mat_ename') || document.getElementById('mat_fullename');
   if (matFull) matFull.value = "";
   if (matE) matE.value = "";
 
@@ -1283,6 +1629,8 @@ function resetFullMaterialFields() {
 
   const ship = document.getElementById('shippingway_input');
   if (ship) ship.value = "";
+
+  setSupplierQuantity(0);
 }
 window.resetFullMaterialFields = resetFullMaterialFields;
 
@@ -1324,16 +1672,16 @@ const vendorSelect = document.getElementById('vend_code_select');
     '<option value="">-- Manufacturer --</option>' +
     vendors.map(v => `<option value="${v}">${v}</option>`).join('');
 
-  // 👉 AUTO select nếu chỉ có 1 material
+  // đŸ‘‰ AUTO select náº¿u chá»‰ cĂ³ 1 material
  if (materials.length === 1 && brands.length === 1 && vendors.length === 1) {
     matSelect.value = materials[0];
     brandSelect.value = brands[0];
-    vendorSelect.value = vendors[0]; // Cập nhật giá trị Manufacturer tự động
-    updateMaterialNamesAndVendor(); // gọi tay 1 lần
+    vendorSelect.value = vendors[0]; // Cáº­p nháº­t giĂ¡ trá»‹ Manufacturer tá»± Ä‘á»™ng
+    updateMaterialNamesAndVendor(); // gá»i tay 1 láº§n
   } else {
     if (materials.length === 1) matSelect.dispatchEvent(new Event('change'));
     if (brands.length === 1) brandSelect.dispatchEvent(new Event('change'));
-    if (vendors.length === 1) vendorSelect.dispatchEvent(new Event('change')); // Nếu chỉ có 1 vendor thì chọn luôn
+    if (vendors.length === 1) vendorSelect.dispatchEvent(new Event('change')); // Náº¿u chá»‰ cĂ³ 1 vendor thĂ¬ chá»n luĂ´n
   }
 
 }
@@ -1346,7 +1694,7 @@ poSelect.addEventListener('mousedown', function (e) {
   e.preventDefault();
   e.target.selected = !e.target.selected;
 
-  // 🔥 FORCE REPAINT
+  // đŸ”¥ FORCE REPAINT
   poSelect.blur();
   poSelect.focus();
 
@@ -1355,6 +1703,7 @@ poSelect.addEventListener('mousedown', function (e) {
 
 
 async function fetchTCInfo() {
+  if (DETAIL_MODE) return;
     lastFetchKey = "";  
   const tcInput = document.getElementById('tc-code-input');
   const poInput = document.getElementById('bill-code-input');
@@ -1367,26 +1716,26 @@ async function fetchTCInfo() {
 
   loader?.classList.remove("hidden");
 
-  // reset PO mỗi lần TC đổi
+  // reset PO má»—i láº§n TC Ä‘á»•i
   if (poSelect) {
     poSelect.innerHTML = "";
     poSelect.classList.add('hidden');
   }
 if (poInput) {
   poInput.classList.remove('hidden');
-  poInput.readOnly = true;    // ✅ KHÓA PO KHI CÓ TC
+  poInput.readOnly = true;    // âœ… KHĂ“A PO KHI CĂ“ TC
   poInput.value = "";
 }
   if (poDisplay) poDisplay.textContent = "";
 
-  // TC rỗng
+  // TC rá»—ng
   if (tcCode === "") {
     resetFullMaterialFields();
     loader?.classList.add("hidden");
     poInput?.classList.remove('bg-gray-100', 'cursor-not-allowed');
     return;
   }
-  // TC quá ngắn
+  // TC quĂ¡ ngáº¯n
   if (tcCode.length < 2) {
     renderMaterialData([]);
     resetFullMaterialFields();
@@ -1397,13 +1746,14 @@ if (poInput) {
   try {
     // IPC fake search
     const data = await window.kbAPI.searchTC(tcCode);
+    if (DETAIL_MODE) return;
     renderMaterialData(data);
 
     // ===== AUTO FILL QTY AFTER TC SEARCH =====
 
     
 
-    // khóa PO input nếu bạn muốn
+    // khĂ³a PO input náº¿u báº¡n muá»‘n
     poInput?.classList.add('bg-gray-100', 'cursor-not-allowed');
   } catch (err) {
     console.error(err);
@@ -1434,7 +1784,7 @@ window.bindTCEvents = bindTCEvents;
 // });
 
 async function updateMaterialNamesAndVendor() {
-   if (DETAIL_MODE) return; // 🔥 CHỐT CHẶN
+   if (DETAIL_MODE) return; // đŸ”¥ CHá»T CHáº¶N
   const matSelect = document.getElementById('mat_codeone');
   const brandSelect = document.getElementById('brand_name_select');
   const vendSelect = document.getElementById('vend_code_select');
@@ -1444,14 +1794,17 @@ async function updateMaterialNamesAndVendor() {
   const mat_codeone = matSelect.value || "";
   const brand_name = brandSelect.value || "";
 
-  // ưu tiên trùng cả mat + brand
+  // Æ°u tiĂªn trĂ¹ng cáº£ mat + brand
   const item =
     materialData.find(x => x.mat_codeone === mat_codeone && x.brand_name === brand_name) ||
     materialData.find(x => x.mat_codeone === mat_codeone) ||
     {};
 
-  // gọi qty (fake IPC)
+  // gá»i qty (fake IPC)
   try { await fetchPoQtyForRow(item); } catch (e) { console.warn(e); }
+
+  // Do not overwrite a loaded detail or a newer selection after IPC.
+  if (DETAIL_MODE || matSelect.value !== mat_codeone || (brand_name && brandSelect.value !== brand_name)) return;
 
   // fill material fields
   const matFull = document.getElementById('RI_mat_name');
@@ -1462,11 +1815,12 @@ async function updateMaterialNamesAndVendor() {
 
   if (matFull) matFull.value = item.mat_fullname || '';
   if (matE) matE.value = item.mat_fullename || '';
+  autoSelectInspectionCategory();
   if (custBrand) custBrand.value = item.custbrand_id || '';
   if (brandCode) brandCode.value = item.brand_code || '';
   if (oldCode) oldCode.value = item.mat_oldcode || '';
 
-  // ===== FILL PO THEO MATERIAL ĐÚNG =====
+  // ===== FILL PO THEO MATERIAL ÄĂNG =====
   const poSelect = document.getElementById('bill-code-select');
   const poInput  = document.getElementById('bill-code-input');
   const poDisplay = document.getElementById('po-selected-display');
@@ -1488,14 +1842,14 @@ async function updateMaterialNamesAndVendor() {
         poInput.classList.add('hidden');
         poSelect.classList.remove('hidden');
 
-        // multiple select: default selected all (giống bạn)
+        // multiple select: default selected all (giá»‘ng báº¡n)
         poSelect.innerHTML = poList.map(p => `<option value="${p}" selected>${p}</option>`).join('');
         poSelect.dispatchEvent(new Event('change'));
       }
 
       if (poList.length === 1) {
         poInput.value = poList[0];
-        poDisplay.textContent = poList[0]; // bạn muốn "Selected:" thì tự thêm
+        poDisplay.textContent = poList[0]; // báº¡n muá»‘n "Selected:" thĂ¬ tá»± thĂªm
       }
     }
   }
@@ -1535,7 +1889,7 @@ async function updateMaterialNamesAndVendor() {
 }
 window.updateMaterialNamesAndVendor = updateMaterialNamesAndVendor;
 
-// bind event an toàn
+// bind event an toĂ n
 document.getElementById('mat_codeone')
   ?.addEventListener('change', () => {
     if (DETAIL_MODE) return;
@@ -1545,6 +1899,7 @@ document.getElementById('brand_name_select')?.addEventListener('change', updateM
 
 
 function fillMaterialFields() {
+  if (DETAIL_MODE) return;
   const brandSel = document.getElementById('brand_name_select');
   const matSel = document.getElementById('mat_codeone');
   if (!brandSel || !matSel) return;
@@ -1552,12 +1907,12 @@ function fillMaterialFields() {
   let brand_name = brandSel.value || "";
   let mat_codeone = matSel.value || "";
 
-  // lọc vendor theo mat + brand
+  // lá»c vendor theo mat + brand
   let filtered = materialData.filter(x =>
     x.mat_codeone === mat_codeone && (brand_name ? x.brand_name === brand_name : true)
   );
 
-  // nếu chưa chọn brand -> thử auto chọn nếu chỉ có 1 brand
+  // náº¿u chÆ°a chá»n brand -> thá»­ auto chá»n náº¿u chá»‰ cĂ³ 1 brand
   if (!brand_name) {
     const brands = Array.from(new Set(filtered.map(x => x.brand_name))).filter(Boolean);
     if (brands.length === 1) {
@@ -1569,8 +1924,11 @@ function fillMaterialFields() {
 
   const item = filtered[0] || {};
 
-  document.getElementById('mat_fullname') && (document.getElementById('mat_fullname').value = item.mat_fullname || '');
-  document.getElementById('mat_fullename') && (document.getElementById('mat_fullename').value = item.mat_fullename || '');
+  const materialChineseInput = document.getElementById('RI_mat_name') || document.getElementById('mat_fullname');
+  const materialEnglishInput = document.getElementById('RI_mat_ename') || document.getElementById('mat_fullename');
+  if (materialChineseInput) materialChineseInput.value = item.mat_fullname || '';
+  if (materialEnglishInput) materialEnglishInput.value = item.mat_fullename || '';
+  autoSelectInspectionCategory();
   document.getElementById('RI_custbrand_id') && (document.getElementById('RI_custbrand_id').value = item.custbrand_id || '');
   document.getElementById('mat_oldcode') && (document.getElementById('mat_oldcode').value = item.mat_oldcode || '');
 
@@ -1641,6 +1999,7 @@ async function getPoByRID(ridCode) {
 }
 window.getPoByRID = getPoByRID;
 async function fetchPOInfo() {
+  if (DETAIL_MODE) return;
 
   const poInput = document.getElementById('bill-code-input');
   const tcInput = document.getElementById('tc-code-input');
@@ -1649,17 +2008,17 @@ async function fetchPOInfo() {
   const poCode = poInput.value.trim();
   const tcVal  = tcInput.value.trim();
 
-  // ❌ KHÔNG chặn PO chỉ vì TC có giá trị
+  // âŒ KHĂ”NG cháº·n PO chá»‰ vĂ¬ TC cĂ³ giĂ¡ trá»‹
   if (tcVal.length > 0) return;
 
-  // 🔑 key để tránh fetch trùng NGỮ CẢNH
+  // đŸ”‘ key Ä‘á»ƒ trĂ¡nh fetch trĂ¹ng NGá»® Cáº¢NH
   const fetchKey = `${poCode}|${tcVal}`;
   if (fetchKey === lastFetchKey) return;
   lastFetchKey = fetchKey;
 
   const loader = document.querySelector(".loader-po");
 
-  // PO quá ngắn → KHÔNG fetch, KHÔNG wipe form
+  // PO quĂ¡ ngáº¯n â†’ KHĂ”NG fetch, KHĂ”NG wipe form
   if (poCode.length < 2) {
     loader?.classList.add("hidden");
     return;
@@ -1669,6 +2028,7 @@ async function fetchPOInfo() {
 
   try {
     const data = await window.kbAPI.searchPO(poCode);
+    if (DETAIL_MODE) return;
     materialData = Array.isArray(data) ? data : [];
 renderMaterialData(materialData);
     // ===== render BRAND =====
@@ -1688,7 +2048,7 @@ renderMaterialData(materialData);
     document.getElementById('vend_name_input') && (document.getElementById('vend_name_input').value = '');
     document.getElementById('shippingway_input') && (document.getElementById('shippingway_input').value = '');
 
-    // auto chọn brand nếu chỉ có 1
+    // auto chá»n brand náº¿u chá»‰ cĂ³ 1
     if (brands.length === 1 && selectBrand) {
       selectBrand.value = brands[0];
       selectBrand.dispatchEvent(new Event('change'));
@@ -1766,7 +2126,7 @@ function syncTC_PO() {
   const tcVal = tcInput.value.trim();
   const poVal = poInput.value.trim();
 
-  // ===== CASE 1: có TC → khóa PO =====
+  // ===== CASE 1: cĂ³ TC â†’ khĂ³a PO =====
   if (tcVal.length > 0) {
     poInput.readOnly = true;
     poInput.classList.add('bg-gray-100', 'cursor-not-allowed');
@@ -1774,14 +2134,14 @@ function syncTC_PO() {
     return;
   }
 
-  // ===== CASE 2: có PO → khóa TC =====
+  // ===== CASE 2: cĂ³ PO â†’ khĂ³a TC =====
   if (poVal.length > 0) {
     tcInput.readOnly = true;
     tcInput.classList.add('bg-gray-100', 'cursor-not-allowed');
     return;
   }
 
-  // ===== CASE 3: cả 2 rỗng → mở cả 2 =====
+  // ===== CASE 3: cáº£ 2 rá»—ng â†’ má»Ÿ cáº£ 2 =====
   poInput.readOnly = false;
   poInput.classList.remove('bg-gray-100', 'cursor-not-allowed');
 
@@ -1794,7 +2154,7 @@ window.syncTC_PO = syncTC_PO;
 tcInput?.addEventListener('input', syncTC_PO);
 // window.addEventListener('DOMContentLoaded', syncTC_PO);
 
-// update hidden input khi select thay đổi
+// update hidden input khi select thay Ä‘á»•i
 poSelect?.addEventListener('change', function () {
   const arr = [...poSelect.selectedOptions].map(o => o.value);
   if (poInput) poInput.value = arr.join(',');
@@ -1804,7 +2164,7 @@ poSelect?.addEventListener('change', function () {
   fetchPoQtyCurrentSelection();
 });
 
-// multi-select click như bạn
+// multi-select click nhÆ° báº¡n
 
 
 const poTooltip = document.getElementById('po-tooltip');
@@ -1841,12 +2201,12 @@ window.addEventListener('resize', setVh);
 function saveSelectedPrinter(name) {
   if (!name) {
     localStorage.removeItem("QC_PRINTER_NAME");
-    console.log("🖨️ Printer cleared");
+    console.log("đŸ–¨ï¸ Printer cleared");
     return;
   }
 
   localStorage.setItem("QC_PRINTER_NAME", name);
-  console.log("🖨️ Printer saved:", name);
+  console.log("đŸ–¨ï¸ Printer saved:", name);
 }
 
 async function loadPrinterList() {
@@ -1868,17 +2228,17 @@ async function loadPrinterList() {
     opt.value = p.name;
     opt.innerHTML = p.isDefault
   ? `<span class="inline-flex items-center gap-1 text-amber-600 font-medium">
-       ⭐ ${p.displayName}
+       â­ ${p.displayName}
      </span>`
   : p.displayName;
 
     select.appendChild(opt);
   });
 
-  // 🔥 ƯU TIÊN PRINTER ĐÃ SAVE
+  // đŸ”¥ Æ¯U TIĂN PRINTER ÄĂƒ SAVE
   if (savedPrinter && printers.some(p => p.name === savedPrinter)) {
     select.value = savedPrinter;
-    console.log("🖨️ Restore saved printer:", savedPrinter);
+    console.log("đŸ–¨ï¸ Restore saved printer:", savedPrinter);
     return;
   }
 
@@ -1911,10 +2271,7 @@ async function fetchPoQtyCurrentSelection() {
     const purchaseQty  = Number(json?.original?.purchase_qty ?? 0);
     const containerQty = Number(json?.original?.container_qty ?? 0);
 
-    const pHidden  = document.getElementById('po-purchase-qty');
-    const pDisplay = document.getElementById('po-purchase-qty-display');
-    if (pHidden)  pHidden.value  = purchaseQty;
-    if (pDisplay) pDisplay.value = purchaseQty;
+    setSupplierQuantity(purchaseQty);
 
     const cHidden  = document.getElementById('container-qty');
     const cDisplay = document.getElementById('container-qty-display');
@@ -1940,10 +2297,7 @@ async function fetchPoQtyForRow(row) {
     const purchaseQty  = Number(json?.original?.purchase_qty ?? 0);
     const containerQty = Number(json?.original?.container_qty ?? 0);
 
-    const pHidden  = document.getElementById('po-purchase-qty');
-    const pDisplay = document.getElementById('po-purchase-qty-display');
-    if (pHidden)  pHidden.value  = purchaseQty;
-    if (pDisplay) pDisplay.value = purchaseQty;
+    setSupplierQuantity(purchaseQty);
 
     const cHidden  = document.getElementById('container-qty');
     const cDisplay = document.getElementById('container-qty-display');
@@ -2014,30 +2368,30 @@ async function applyLanguage(lang) {
 
   await window.i18n.loadLang(lang);
 
-  // text thường
+  // text thÆ°á»ng
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const key = el.dataset.i18n;
     el.textContent = window.i18n.t(key);
   });
 
-  // label song ngữ (A4/QC)
+  // label song ngá»¯ (A4/QC)
   updateLabels?.();
 
-  console.log('🌐 Language applied:', lang);
+  console.log('đŸŒ Language applied:', lang);
 }
 
 function initLanguageSelect() {
   const select = document.getElementById('lang-select');
   if (!select) return;
 
-  // 1️⃣ load từ localStorage
+  // 1ï¸âƒ£ load tá»« localStorage
   const savedLang = localStorage.getItem('app_lang') || 'en';
   select.value = savedLang;
 
-  // 2️⃣ apply ngay khi app mở
+  // 2ï¸âƒ£ apply ngay khi app má»Ÿ
   applyLanguage(savedLang);
 
-  // 3️⃣ nghe change
+  // 3ï¸âƒ£ nghe change
   select.addEventListener('change', async () => {
     const lang = select.value;
 
@@ -2086,7 +2440,7 @@ function openQcHotkeysModal() {
 
   renderQcHotkeyGrid();
 
-  bindFailtypeUI(); // <-- THÊM
+  bindFailtypeUI(); // <-- THĂM
   const sel = document.getElementById("qc-failtype-rank");
   if (sel) renderFailtypeUI(sel.value || "F");
 
@@ -2205,7 +2559,7 @@ function renderQcHotkeySettings() {
 
     const optOff = document.createElement("option");
     optOff.value = "";
-    optOff.textContent = "— Off —";
+    optOff.textContent = "â€” Off â€”";
     sel.appendChild(optOff);
 
     ranks.forEach(r => {
@@ -2327,14 +2681,14 @@ window.addEventListener("app:ready", async() => {
  bindQcHotkeysModal(); 
   renderQcHotkeySettings();
 
-  // 🚫 Form mới → disable toàn bộ nút phụ
+  // đŸ« Form má»›i â†’ disable toĂ n bá»™ nĂºt phá»¥
 setRIButtonsEnabled(false);
 
 initLanguageSelect();
       const lang = localStorage.getItem('app_lang') || 'en';
 
   await applyLanguage(lang);
-
+  await initInspectionCategoryDropdown();
 
     const form = document.getElementById('item-check-form');
   if (form) {
@@ -2359,8 +2713,9 @@ themeToggle.addEventListener('change', () => {
   document
   .querySelector('input[name="RI_R_qty"]')
   ?.addEventListener('input', updateTotalsAndPercent);
-  // ===== INIT 1 LẦN DUY NHẤT =====
+  // ===== INIT 1 Láº¦N DUY NHáº¤T =====
 
+  initAql25Calculator();
   initEnterNextField();
   initLabelLang();
   ensureModalInBody();
@@ -2376,7 +2731,7 @@ themeToggle.addEventListener('change', () => {
 
   
 
-  autoUpdateRI(); // sinh RI ngay lần đầu
+  autoUpdateRI(); // sinh RI ngay láº§n Ä‘áº§u
 
   // session info
   const session = window.kbAPI.getSession?.();
@@ -2451,7 +2806,7 @@ document.querySelectorAll('.layout-btn').forEach(btn=>{
     const layout = btn.dataset.layout;
     localStorage.setItem('app_layout', layout);
 
-    // gọi main reload layout
+    // gá»i main reload layout
     window.kbAPI.changeLayout(layout);
   };
 });

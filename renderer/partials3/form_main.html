@@ -1270,17 +1270,56 @@
   <label class="mb-1.5 block text-sm font-medium text-gray-700" data-i18n="purchase.order"
     ></label
   >
-  <div class="input-wrap relative">
-    <input
-      type="text"
-      id="bill-code-input"
-      name="ERP_po_no"
-      placeholder="_"
-      autocomplete="off"
-      class="block w-full h-11 md:h-12 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 px-3 py-2 text-base uppercase shadow-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
-    />
-    <div id="po-loader" class="loader-po hidden"></div>
+<div id="po-input-list" class="space-y-2">
+
+  <!-- PO đầu tiên -->
+  <div class="po-input-row flex items-center gap-2">
+
+    <div class="input-wrap relative flex-1">
+      <input
+        type="text"
+        id="bill-code-input"
+        name="ERP_po_no"
+        placeholder="_"
+        autocomplete="off"
+        class="po-entry-input block w-full h-11 md:h-12 rounded-xl
+               border border-slate-300 bg-slate-50 hover:bg-slate-100
+               px-3 py-2 text-base uppercase shadow-sm
+               placeholder:text-gray-400 focus:outline-none
+               focus:ring-2 focus:ring-sky-500"
+      />
+
+      <div id="po-loader" class="loader-po hidden"></div>
+    </div>
+
+    <!-- NÚT + -->
+    <button
+      type="button"
+      id="btn-add-po"
+      title="Add PO"
+      class="w-11 h-11 md:h-12 flex items-center justify-center
+             rounded-xl bg-sky-600 hover:bg-sky-700
+             text-white text-2xl font-bold shadow-sm"
+    >
+      +
+    </button>
+
   </div>
+
+</div>
+
+<div id="po-tooltip" class="custom-po-tooltip"></div>
+
+<select
+  id="bill-code-select"
+  multiple
+  size="4"
+  class="hidden w-full min-h-[100px] max-h-[105px]
+         rounded-xl border border-slate-300 bg-slate-50
+         hover:bg-slate-100 px-3 py-2 text-base shadow-sm
+         focus:outline-none focus:ring-2 focus:ring-sky-500
+         overflow-y-auto"
+></select>
 
   <div id="po-tooltip" class="custom-po-tooltip"></div>
 
@@ -1311,6 +1350,18 @@
       id="container-qty"
     />
   </div>
+  <div class="mt-3">
+                  <label for="category-select" class="mb-1.5 block text-sm font-medium text-gray-700" data-i18n="cate">
+                    Category / 分類 / Danh mục
+                  </label>
+                  <select
+                    id="category-select"
+                    name="category"
+                   class="select-ui" 
+                  >
+                    <option value="">--</option>
+                  </select>
+                </div>
 </div>
 
 <div
@@ -1517,6 +1568,86 @@ class="select-ui"                >
                   class="mt-1 h-11 w-full rounded-xl border border-slate-300 px-4 focus:border-sky-500 focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 bg-white"
                 />
               </div>
+                            <div class="">
+
+  <label
+    class="mb-1.5 block text-sm font-medium text-gray-700"
+    data-i18n="section.defect_list"
+  >
+    Defect Reason
+  </label>
+
+  <!-- Input người dùng nhìn thấy -->
+  <input
+    type="text"
+    id="RI_rejectgrading_reason_display"
+    readonly
+    autocomplete="off"
+    class="
+      block w-full h-11 md:h-12
+      rounded-xl
+      border border-slate-300
+      bg-white
+      px-3 py-2
+      text-base
+      cursor-pointer
+      shadow-sm
+      focus:outline-none
+      focus:ring-2
+      focus:ring-sky-500
+    "
+  />
+
+  <!--
+      Giá trị THẬT gửi database.
+      Ví dụ:
+      defect_reason.dirty,defect_reason.torn
+  -->
+  <input
+    type="hidden"
+    id="RI_rejectgrading_reason"
+    name="RI_rejectgrading_reason"
+    value=""
+  />
+
+</div>
+
+
+<!-- ==============================
+     REJECT GRADING QTY
+================================ -->
+<div>
+
+  <label
+    class="mb-1.5 block text-sm font-medium text-gray-700"
+    data-i18n="defect_reason.quantity"
+  >
+    Reject Quantity
+  </label>
+
+  <input
+    type="number"
+    id="RI_rejectgrading_qty"
+    name="RI_rejectgrading_qty"
+    min="0"
+    step="1"
+    value="0"
+    class="
+      block w-full h-11 md:h-12
+      rounded-xl
+      border border-slate-300
+      bg-white
+      px-3 py-2
+      text-base
+      shadow-sm
+      focus:outline-none
+      focus:ring-2
+      focus:ring-sky-500
+    "
+  />
+
+</div>
+        
 
             </div>
           </div>
@@ -1722,5 +1853,159 @@ class="select-ui"                >
     <div id="ut-bar-fill"></div>
   </div>
   <div id="ut-percent" class="ut-percent">0%</div>
+</div>
+<div
+  id="reject-reason-modal"
+  class="
+    fixed inset-0 z-[9999]
+    hidden
+    items-center justify-center
+    bg-black/50
+    backdrop-blur-sm
+    p-4
+  "
+>
+
+  <div
+    class="
+      w-full max-w-xl
+      max-h-[85vh]
+      overflow-hidden
+      rounded-2xl
+      bg-white
+      shadow-2xl
+    "
+  >
+
+    <!-- HEADER -->
+    <div
+      class="
+        flex items-center
+        justify-between
+        border-b
+        border-slate-200
+        px-5 py-4
+      "
+    >
+
+      <div>
+        <h3
+          class="text-lg font-bold text-slate-800"
+          data-i18n="defect_reason.modal_title"
+        >
+          Select defect
+        </h3>
+
+        <p
+          class="mt-1 text-xs text-slate-500"
+          data-i18n="defect_reason.modal_desc"
+        >
+          Multiple selection allowed
+        </p>
+      </div>
+
+
+      <button
+        type="button"
+        id="btn-close-reject-reason"
+        class="
+          flex h-9 w-9
+          items-center justify-center
+          rounded-lg
+          border border-slate-200
+          text-xl
+          text-slate-500
+          hover:bg-red-50
+          hover:text-red-600
+        "
+      >
+        ×
+      </button>
+
+    </div>
+
+
+    <!-- DEFECT LIST -->
+    <div
+      id="reject-reason-list"
+      class="
+        max-h-[55vh]
+        space-y-2
+        overflow-y-auto
+        bg-slate-50
+        p-4
+      "
+    >
+    </div>
+
+
+    <!-- FOOTER -->
+    <div
+      class="
+        flex items-center
+        justify-between
+        border-t
+        border-slate-200
+        px-5 py-4
+      "
+    >
+
+      <button
+        type="button"
+        id="btn-clear-reject-reason"
+        class="
+          rounded-xl
+          border border-red-200
+          px-4 py-2
+          text-sm font-semibold
+          text-red-600
+          hover:bg-red-50
+        "
+        data-i18n="btn.delete"
+      >
+        Clear
+      </button>
+
+
+      <div class="flex gap-2">
+
+        <button
+          type="button"
+          id="btn-cancel-reject-reason"
+          class="
+            rounded-xl
+            border border-slate-300
+            px-4 py-2
+            text-sm font-semibold
+            text-slate-600
+            hover:bg-slate-50
+          "
+          data-i18n="confirm.delete.cancel"
+        >
+          Cancel
+        </button>
+
+
+        <button
+          type="button"
+          id="btn-apply-reject-reason"
+          class="
+            rounded-xl
+            bg-sky-600
+            px-5 py-2
+            text-sm font-semibold
+            text-white
+            hover:bg-sky-700
+          "
+          data-i18n="btn.save"
+        >
+          Apply
+        </button>
+
+      </div>
+
+    </div>
+
+  </div>
 </div>
 </body>

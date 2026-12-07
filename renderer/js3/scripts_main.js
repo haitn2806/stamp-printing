@@ -1,5 +1,73 @@
-
 (() => {
+
+// Category: main.js lọc A/B/C/D tương ứng iwha/iwhb/iwhc/iwhd.
+let categoryLoadSequence = 0;
+let categorySelectedValue = '';
+
+async function loadInspectionCategories(rmType, selectedValue = '') {
+  const select = document.getElementById('category-select');
+  if (!select) return;
+  const sequence = ++categoryLoadSequence;
+  const type = String(rmType || '').trim().toUpperCase();
+  categorySelectedValue = String(selectedValue ?? '');
+  const wantedValue = categorySelectedValue;
+  // Giữ mã đã lưu kể cả khi truy vấn danh mục gặp lỗi.
+  select.replaceChildren(new Option('--', ''));
+  if (wantedValue) {
+    select.add(new Option(wantedValue, wantedValue));
+    select.value = wantedValue;
+  }
+  if (!['A', 'B', 'C', 'D'].includes(type)) {
+    select.disabled = false;
+    return;
+  }
+  select.disabled = true;
+  select.setAttribute('aria-busy', 'true');
+  try {
+    if (!window.kbAPI?.getInspectionCategories) {
+      throw new Error('Thiếu kbAPI.getInspectionCategories trong preload.js');
+    }
+    const lang = document.getElementById('lang-select')?.value
+      || localStorage.getItem('app_lang') || 'en';
+    const rows = await window.kbAPI.getInspectionCategories({ rmType: type, lang });
+    if (sequence !== categoryLoadSequence) return;
+    if (!Array.isArray(rows)) throw new Error('Dữ liệu category không hợp lệ');
+    select.replaceChildren(new Option('--', ''));
+    rows.forEach(row => {
+      if (row?.value == null || String(row.value).trim() === '') return;
+      select.add(new Option(row.label || String(row.value), String(row.value)));
+    });
+    if (wantedValue && !Array.from(select.options).some(o => o.value === wantedValue)) {
+      select.add(new Option(wantedValue, wantedValue));
+    }
+    select.value = wantedValue;
+  } catch (error) {
+    if (sequence !== categoryLoadSequence) return;
+    console.error('[Category]', error);
+    toastError('Không tải được danh mục Category: ' + error.message);
+  } finally {
+    if (sequence === categoryLoadSequence) {
+      select.disabled = false;
+      select.removeAttribute('aria-busy');
+    }
+  }
+}
+
+function initInspectionCategoryDropdown() {
+  const typeInput = document.getElementById('rm-type-field');
+  const select = document.getElementById('category-select');
+  if (!typeInput || !select || select.dataset.categoryBound === '1') return;
+  select.dataset.categoryBound = '1';
+  select.addEventListener('change', () => { categorySelectedValue = select.value; });
+  typeInput.addEventListener('change', () => {
+    void loadInspectionCategories(typeInput.value, '');
+  });
+  document.getElementById('lang-select')?.addEventListener('change', () => {
+    void loadInspectionCategories(typeInput.value, categorySelectedValue);
+  });
+  return loadInspectionCategories(typeInput.value, select.value);
+}
+
 
    const FACTORY_NAME = {
   GL1: 'LianYing',
@@ -7,6 +75,289 @@
   GL3: 'LianShun 2',
   GL4: 'KHRU'
 };
+
+
+// ======================================================
+// REJECT / DEFECT REASON MODAL
+// ======================================================
+const REJECT_REASON_KEYS = [
+  "defect_reason.incorrect_specification",
+  "defect_reason.pulled_thread",
+  "defect_reason.color_ng",
+  "defect_reason.other",
+  "defect_reason.raised_bump",
+  "defect_reason.scratch"
+];
+
+function getRejectReasonLang() {
+  return (
+    document.getElementById("lang-select")?.value ||
+    localStorage.getItem("app_lang") ||
+    "en"
+  );
+}
+
+function getRejectReasonText(key) {
+  const translated = window.i18n?.t?.(key);
+
+  // Nhiều i18n engine trả lại chính key khi chưa có bản dịch.
+  if (translated && translated !== key) {
+    return translated;
+  }
+
+  const pack = REJECT_REASON_FALLBACK[key];
+  const lang = getRejectReasonLang();
+
+  return pack?.[lang] || pack?.en || key;
+}
+
+function getSelectedRejectReasonKeys() {
+  const hidden = document.getElementById("RI_rejectgrading_reason");
+  if (!hidden) return [];
+
+  return String(hidden.value || "")
+    .split(",")
+    .map(x => x.trim())
+    .filter(Boolean);
+}
+
+function setSelectedRejectReasonKeys(keys) {
+  const hidden = document.getElementById("RI_rejectgrading_reason");
+  if (!hidden) return;
+
+  hidden.value = [...new Set(keys)].join(",");
+  hidden.dispatchEvent(new Event("input", { bubbles: true }));
+  hidden.dispatchEvent(new Event("change", { bubbles: true }));
+
+  renderRejectReasonDisplay();
+}
+
+function renderRejectReasonDisplay() {
+  const display = document.getElementById("RI_rejectgrading_reason_display");
+  if (!display) return;
+
+  const keys = getSelectedRejectReasonKeys();
+
+  display.value = keys
+    .map(getRejectReasonText)
+    .join("; ");
+
+  const lang = getRejectReasonLang();
+  const placeholderMap = {
+    zh: "请选择不良原因",
+    vi: "Chọn lỗi",
+    en: "Select defect",
+    km: "ជ្រើសរើសកំហុស"
+  };
+
+  const translatedPlaceholder =
+    window.i18n?.t?.("defect_reason.placeholder");
+
+  display.placeholder =
+    translatedPlaceholder &&
+    translatedPlaceholder !== "defect_reason.placeholder"
+      ? translatedPlaceholder
+      : (placeholderMap[lang] || placeholderMap.en);
+}
+
+function ensureRejectReasonModal() {
+  if (document.getElementById("reject-reason-modal")) return;
+
+  const modal = document.createElement("div");
+  modal.id = "reject-reason-modal";
+  modal.className =
+    "hidden fixed inset-0 z-[9999] items-center justify-center bg-black/40 p-4";
+
+  modal.innerHTML = `
+    <div class="w-full max-w-2xl rounded-2xl bg-white shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+        <h3 id="reject-reason-modal-title" class="text-lg font-bold text-slate-800">Defect reason</h3>
+        <button
+          id="btn-close-reject-reason"
+          type="button"
+          class="w-9 h-9 rounded-lg hover:bg-slate-100 text-slate-500 text-xl"
+          aria-label="Close"
+        >×</button>
+      </div>
+
+      <div class="p-5">
+        <div id="reject-reason-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-4">
+        <button
+          id="btn-clear-reject-reason"
+          type="button"
+          class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50"
+        >Clear</button>
+
+        <div class="flex gap-2">
+          <button
+            id="btn-cancel-reject-reason"
+            type="button"
+            class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50"
+          >Cancel</button>
+          <button
+            id="btn-apply-reject-reason"
+            type="button"
+            class="px-4 py-2 rounded-xl bg-sky-600 text-white hover:bg-sky-700"
+          >Apply</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+}
+
+function renderRejectReasonModal() {
+  ensureRejectReasonModal();
+
+  const list = document.getElementById("reject-reason-list");
+  if (!list) return;
+
+  const selected = new Set(getSelectedRejectReasonKeys());
+  list.innerHTML = "";
+
+  REJECT_REASON_KEYS.forEach(key => {
+    const label = document.createElement("label");
+    label.className =
+      "flex items-center gap-3 px-4 py-3 rounded-xl border border-slate-200 " +
+      "bg-white hover:bg-sky-50 hover:border-sky-300 cursor-pointer";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "reject-reason-checkbox w-5 h-5";
+    checkbox.value = key;
+    checkbox.checked = selected.has(key);
+
+    const span = document.createElement("span");
+    span.className = "text-sm font-medium text-slate-700";
+    span.textContent = getRejectReasonText(key);
+
+    label.appendChild(checkbox);
+    label.appendChild(span);
+    list.appendChild(label);
+  });
+
+  const lang = getRejectReasonLang();
+  const ui = {
+    zh: { title: "不良原因", clear: "清除", cancel: "取消", apply: "确定" },
+    vi: { title: "Lỗi", clear: "Xóa chọn", cancel: "Hủy", apply: "Áp dụng" },
+    en: { title: "Defect reason", clear: "Clear", cancel: "Cancel", apply: "Apply" },
+    km: { title: "មូលហេតុកំហុស", clear: "សម្អាត", cancel: "បោះបង់", apply: "អនុវត្ត" }
+  }[lang] || { title: "Defect reason", clear: "Clear", cancel: "Cancel", apply: "Apply" };
+
+  const title = document.getElementById("reject-reason-modal-title");
+  const clear = document.getElementById("btn-clear-reject-reason");
+  const cancel = document.getElementById("btn-cancel-reject-reason");
+  const apply = document.getElementById("btn-apply-reject-reason");
+
+  if (title) title.textContent = ui.title;
+  if (clear) clear.textContent = ui.clear;
+  if (cancel) cancel.textContent = ui.cancel;
+  if (apply) apply.textContent = ui.apply;
+}
+
+function openRejectReasonModal() {
+  ensureRejectReasonModal();
+  renderRejectReasonModal();
+
+  const modal = document.getElementById("reject-reason-modal");
+  if (!modal) return;
+
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+}
+
+function closeRejectReasonModal() {
+  const modal = document.getElementById("reject-reason-modal");
+  if (!modal) return;
+
+  modal.classList.add("hidden");
+  modal.classList.remove("flex");
+}
+
+function applyRejectReasonSelection() {
+  const checked = Array.from(
+    document.querySelectorAll(
+      "#reject-reason-list .reject-reason-checkbox:checked"
+    )
+  );
+
+  setSelectedRejectReasonKeys(
+    checked.map(checkbox => checkbox.value)
+  );
+
+  closeRejectReasonModal();
+}
+
+function clearRejectReasonSelection() {
+  document
+    .querySelectorAll("#reject-reason-list .reject-reason-checkbox")
+    .forEach(checkbox => {
+      checkbox.checked = false;
+    });
+}
+
+function bindRejectReasonUI() {
+  if (window.__REJECT_REASON_INIT__) return;
+  window.__REJECT_REASON_INIT__ = true;
+
+  ensureRejectReasonModal();
+
+  const display = document.getElementById("RI_rejectgrading_reason_display");
+  if (display) {
+    display.readOnly = true;
+    display.classList.add("cursor-pointer");
+    display.addEventListener("click", openRejectReasonModal);
+    display.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openRejectReasonModal();
+      }
+    });
+  }
+
+  document
+    .getElementById("btn-apply-reject-reason")
+    ?.addEventListener("click", applyRejectReasonSelection);
+
+  document
+    .getElementById("btn-clear-reject-reason")
+    ?.addEventListener("click", clearRejectReasonSelection);
+
+  document
+    .getElementById("btn-close-reject-reason")
+    ?.addEventListener("click", closeRejectReasonModal);
+
+  document
+    .getElementById("btn-cancel-reject-reason")
+    ?.addEventListener("click", closeRejectReasonModal);
+
+  document
+    .getElementById("reject-reason-modal")
+    ?.addEventListener("click", e => {
+      if (e.target.id === "reject-reason-modal") {
+        closeRejectReasonModal();
+      }
+    });
+
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      const modal = document.getElementById("reject-reason-modal");
+      if (modal && !modal.classList.contains("hidden")) {
+        closeRejectReasonModal();
+      }
+    }
+  });
+
+  renderRejectReasonDisplay();
+}
+
+window.openRejectReasonModal = openRejectReasonModal;
+window.closeRejectReasonModal = closeRejectReasonModal;
+window.renderRejectReasonDisplay = renderRejectReasonDisplay;
 
 function ti(key, params = {}) {
   let s = window.i18n?.t(key) || key;
@@ -181,6 +532,205 @@ const RI_ACTION_BUTTON_IDS = [
   '#btn-export-excel',
   '#btn-export-deckers'
 ];
+
+// ======================================================
+// AQL 2.5 - SAMPLE QUANTITY THEO QIP/VI/18/01
+// ======================================================
+const AQL_2_5_SAMPLE_MATRIX = Object.freeze([
+  { min: 2,      max: 8,        sample: 2 },
+  { min: 9,      max: 15,       sample: 3 },
+  { min: 16,     max: 25,       sample: 5 },
+  { min: 26,     max: 50,       sample: 8 },
+  { min: 51,     max: 90,       sample: 13 },
+  { min: 91,     max: 150,      sample: 20 },
+  { min: 151,    max: 280,      sample: 32 },
+  { min: 281,    max: 500,      sample: 50 },
+  { min: 501,    max: 1200,     sample: 80 },
+  { min: 1201,   max: 3200,     sample: 125 },
+  { min: 3201,   max: 10000,    sample: 200 },
+  { min: 10001,  max: 35000,    sample: 315 },
+  { min: 35001,  max: 70000,    sample: 500 },
+  { min: 70001,  max: 120000,   sample: 800 },
+  { min: 120001, max: 170000,   sample: 1250 },
+  { min: 170001, max: Infinity, sample: 2000 },
+]);
+
+function getAql25Rule(supplierQty) {
+  const qty = Number(supplierQty);
+  if (!Number.isFinite(qty) || qty < 2) return null;
+
+  // Nếu số lượng có phần thập phân thì làm tròn lên mức an toàn hơn.
+  const roundedQty = Math.ceil(qty);
+  return AQL_2_5_SAMPLE_MATRIX.find(
+    rule => roundedQty >= rule.min && roundedQty <= rule.max
+  ) || null;
+}
+
+function getAql25SampleQty(supplierQty) {
+  return getAql25Rule(supplierQty)?.sample || 0;
+}
+
+function ensureAql25UI() {
+  if (document.getElementById('aql-2-5-block')) return true;
+
+  const supplierInput = document.getElementById('po-purchase-qty-display');
+  if (!supplierInput) return false;
+
+  const supplierBlock = supplierInput.closest('.mt-3') || supplierInput.parentElement;
+  if (!supplierBlock?.parentElement) return false;
+
+  const wrapper = document.createElement('div');
+  wrapper.id = 'aql-2-5-block';
+  wrapper.className = 'mt-3';
+  wrapper.innerHTML = `
+    <div class="mb-1.5 flex items-center justify-between gap-2">
+      <label for="aql-2-5-qty" class="block text-sm font-medium text-gray-700">
+        AQL 2.5
+      </label>
+      <button
+        type="button"
+        id="btn-toggle-aql-2-5"
+        aria-pressed="false"
+        class="inline-flex min-w-[118px] items-center justify-center gap-2 rounded-lg border-2 border-red-400 bg-red-50 px-3 py-1.5 text-xs font-extrabold text-red-700 shadow-sm transition-all duration-200 hover:border-red-500 hover:bg-red-100 focus:outline-none focus:ring-4 focus:ring-red-200 active:scale-95"
+      >
+        <span class="h-2.5 w-2.5 rounded-full bg-red-500 shadow-sm"></span>
+        <span>AQL 2.5: OFF</span>
+      </button>
+    </div>
+    <input
+      type="number"
+      id="aql-2-5-qty"
+      min="0"
+      step="1"
+      value="0"
+      class="hidden w-full h-11 md:h-12 rounded-xl border border-gray-300 bg-white px-3 py-2 text-base font-semibold text-gray-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+    />
+    <p id="aql-2-5-hint" class="hidden mt-1 text-xs text-slate-500">
+      
+    </p>
+  `;
+
+  supplierBlock.insertAdjacentElement('afterend', wrapper);
+  return true;
+}
+
+function isAql25AutoEnabled() {
+  return document
+    .getElementById('btn-toggle-aql-2-5')
+    ?.getAttribute('aria-pressed') === 'true';
+}
+
+function updateAql25FromSupplierQty() {
+  if (!isAql25AutoEnabled()) return;
+
+  const supplierQty = Number(
+    document.getElementById('po-purchase-qty-display')?.value || 0
+  );
+  const rule = getAql25Rule(supplierQty);
+  const aqlInput = document.getElementById('aql-2-5-qty');
+  const hint = document.getElementById('aql-2-5-hint');
+
+  if (aqlInput) aqlInput.value = rule?.sample || 0;
+
+  if (!hint) return;
+
+  if (!rule) {
+    hint.textContent = supplierQty > 0
+      ? 'PDF chưa có mức rút mẫu cho số lượng nhỏ hơn 2'
+      : '';
+    return;
+  }
+
+  const rangeText = Number.isFinite(rule.max)
+    ? `${rule.min.toLocaleString('en-US')} - ${rule.max.toLocaleString('en-US')}`
+    : `${rule.min.toLocaleString('en-US')} trở lên`;
+
+  hint.textContent =
+    `${rangeText} → ${rule.sample.toLocaleString('en-US')}`;
+}
+
+function setAql25AutoEnabled(enabled) {
+  const button = document.getElementById('btn-toggle-aql-2-5');
+  const aqlInput = document.getElementById('aql-2-5-qty');
+  const hint = document.getElementById('aql-2-5-hint');
+  if (!button || !aqlInput) return;
+
+  button.setAttribute('aria-pressed', String(enabled));
+  button.innerHTML = `
+    <span class="h-2.5 w-2.5 rounded-full ${enabled
+      ? 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.95)]'
+      : 'bg-red-500 shadow-sm'}"></span>
+    <span>AQL 2.5: ${enabled ? 'ON' : 'OFF'}</span>
+  `;
+
+  // ON: xanh lá đậm; OFF: đỏ nhạt để nhìn trạng thái rõ ngay lập tức.
+  button.classList.toggle('border-sky-700', enabled);
+  button.classList.toggle('bg-sky-600', enabled);
+  button.classList.toggle('text-white', enabled);
+  button.classList.toggle('shadow-md', enabled);
+  button.classList.toggle('hover:border-emerald-800', enabled);
+  button.classList.toggle('hover:bg-sky-700', enabled);
+  button.classList.toggle('focus:ring-emerald-200', enabled);
+
+  button.classList.toggle('border-red-400', !enabled);
+  button.classList.toggle('bg-red-50', !enabled);
+  button.classList.toggle('text-red-700', !enabled);
+  button.classList.toggle('shadow-sm', !enabled);
+  button.classList.toggle('hover:border-red-500', !enabled);
+  button.classList.toggle('hover:bg-red-100', !enabled);
+  button.classList.toggle('focus:ring-red-200', !enabled);
+
+  // Chỉ hiện ô số lượng và gợi ý khi AQL đang bật.
+  aqlInput.classList.toggle('hidden', !enabled);
+  aqlInput.classList.toggle('block', enabled);
+  if (hint) hint.classList.toggle('hidden', !enabled);
+
+  aqlInput.readOnly = enabled;
+  aqlInput.classList.toggle('border-yellow-400', enabled);
+  aqlInput.classList.toggle('bg-yellow-50', enabled);
+  aqlInput.classList.toggle('text-yellow-800', enabled);
+  aqlInput.classList.toggle('cursor-not-allowed', enabled);
+  aqlInput.classList.toggle('border-gray-300', !enabled);
+  aqlInput.classList.toggle('bg-white', !enabled);
+  aqlInput.classList.toggle('text-gray-900', !enabled);
+
+  if (enabled) {
+    updateAql25FromSupplierQty();
+  } else if (hint) {
+    hint.textContent = '';
+  }
+}
+
+function initAql25Calculator() {
+  if (!ensureAql25UI()) return;
+
+  const button = document.getElementById('btn-toggle-aql-2-5');
+  const supplierInput = document.getElementById('po-purchase-qty-display');
+  if (!button || button.dataset.aqlBound === '1') return;
+
+  button.dataset.aqlBound = '1';
+  button.addEventListener('click', () => {
+    setAql25AutoEnabled(!isAql25AutoEnabled());
+  });
+
+  supplierInput?.addEventListener('input', updateAql25FromSupplierQty);
+  supplierInput?.addEventListener('change', updateAql25FromSupplierQty);
+  setAql25AutoEnabled(false);
+}
+
+function setSupplierQuantity(value) {
+  const qty = Number(value);
+  const safeQty = Number.isFinite(qty) && qty >= 0 ? qty : 0;
+  const hidden = document.getElementById('po-purchase-qty');
+  const display = document.getElementById('po-purchase-qty-display');
+
+  if (hidden) hidden.value = safeQty;
+  if (display) display.value = safeQty;
+  updateAql25FromSupplierQty();
+}
+
+window.getAql25SampleQty = getAql25SampleQty;
+window.setSupplierQuantity = setSupplierQuantity;
 
 document
   .getElementById('container-qty-display')
@@ -445,11 +995,19 @@ function convertDateString(dateString) {
 }
 
 
+let inspectionDetailLoadSequence = 0;
+
 async function loadInspectionDetail(ri_no) {
+  const loadSequence = ++inspectionDetailLoadSequence;
+
   clearInterval(window.__RI_AUTO_TIMER__);
   DETAIL_MODE = true;
   lockTC_PO();
   setLoading(true);
+
+  // Không giữ trạng thái AQL của phiếu vừa xem trong lúc tải phiếu mới.
+  initAql25Calculator();
+  setAql25AutoEnabled(false);
 
   try {
     if (!window.kbAPI?.getInspectionDetail) {
@@ -457,18 +1015,30 @@ async function loadInspectionDetail(ri_no) {
     }
 
     const data = await window.kbAPI.getInspectionDetail(ri_no);
+
+    // Nếu người dùng đã chọn một phiếu khác thì bỏ kết quả cũ trả về muộn.
+    if (loadSequence !== inspectionDetailLoadSequence) return;
+
     window.__INSPECTION_DETAIL_CACHE__ = data;
     DETAIL_MODE = true;
 setRIButtonsEnabled(true);
     setLoading(false);
-const cbFix = document.querySelector('input[type="checkbox"][name="RI_ischanged"]');
-if (cbFix) {
-  cbFix.checked = Number(data.inspection.RI_ischanged) === 1;
-}
     if (!data?.inspection) {
       toastError("Không tìm thấy dữ liệu");
       return;
     }
+
+    const savedRmType = data.inspection.RM_type
+      || document.getElementById('rm-type-field')?.value;
+    const rmTypeField = document.getElementById('rm-type-field');
+    if (rmTypeField) rmTypeField.value = savedRmType || '';
+    await loadInspectionCategories(savedRmType, data.inspection.category ?? '');
+    if (loadSequence !== inspectionDetailLoadSequence) return;
+
+const cbFix = document.querySelector('input[type="checkbox"][name="RI_ischanged"]');
+if (cbFix) {
+  cbFix.checked = Number(data.inspection.RI_ischanged) === 1;
+}
 
     // ✅ Tổng số lượng hàng kiểm = tổng RID_qty trong bảng det
 const totalRidQty = Array.isArray(data?.sizes)
@@ -512,6 +1082,9 @@ setRidTotalQty(totalRidQty);
       input.value = val;
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
+
+    // Đồng bộ phần hiển thị lỗi sau khi load dữ liệu từ DB
+    renderRejectReasonDisplay?.();
 
    // 🔧 FIX RI material name
 if (data.inspection?.RI_mat_fullname) {
@@ -582,10 +1155,14 @@ if (vendSelect && vendCode) {
     const poQty = Number(data.inspection?.RM_po_qty ?? 0);
     const contQty = Number(data.inspection?.RM_container_qty ?? 0);
 
-    const poHidden  = document.getElementById('po-purchase-qty');
-    const poDisplay = document.getElementById('po-purchase-qty-display');
-    if (poHidden)  poHidden.value  = poQty;
-    if (poDisplay) poDisplay.value = poQty;
+    setSupplierQuantity(poQty);
+
+    // Luôn đọc lại AQL theo đúng phiếu hiện tại sau khi số lượng đã được nạp.
+    // Hỗ trợ cả tên cột is_aql và IS_AQL từ backend.
+    const isAqlEnabled = Number(
+      data.inspection?.is_aql ?? data.inspection?.IS_AQL ?? 0
+    ) === 1;
+    setAql25AutoEnabled(isAqlEnabled);
 
     const cHidden  = document.getElementById('container-qty');
     const cDisplay = document.getElementById('container-qty-display');
@@ -597,6 +1174,7 @@ if (vendSelect && vendCode) {
     }, 0);
 
   } catch (err) {
+    if (loadSequence !== inspectionDetailLoadSequence) return;
     console.error(err);
     setLoading(false);
     toastError(err.message || "Load detail failed");
@@ -1001,6 +1579,12 @@ async function submitInspectionForm(e) {
   const form = document.getElementById('item-check-form');
   if (!form) return;
 
+  const categorySelect = document.getElementById('category-select');
+  if (categorySelect?.getAttribute('aria-busy') === 'true') {
+    toastError('Danh mục Category đang tải, vui lòng chờ rồi lưu lại.');
+    return;
+  }
+
   // 1️⃣ mở khóa select bị disabled
   const lockedIds = ['brand_name_select', 'mat_codeone', 'vend_code_select'];
   lockedIds.forEach(id => {
@@ -1014,10 +1598,14 @@ async function submitInspectionForm(e) {
   // 2️⃣ collect payload
   const fd = new FormData(form);
   const payload = Object.fromEntries(fd.entries());
-
+  if (categorySelect) payload.category = categorySelect.value || null;
+payload.ERP_po_no = getAllPOValues();
   // 🔥 FIX RI_ischanged → 0 / 1
   const cb = form.querySelector('input[name="RI_ischanged"]');
   payload.RI_ischanged = cb?.checked ? 1 : 0;
+
+  // Lưu trạng thái nút AQL: bật = 1, tắt = 0
+  payload.is_aql = isAql25AutoEnabled() ? 1 : 0;
 
   // 🔥 FORCE RI_no
   payload.RI_no = document.getElementById('RI_no')?.value || null;
@@ -1276,6 +1864,8 @@ function resetFullMaterialFields() {
 
   const ship = document.getElementById('shippingway_input');
   if (ship) ship.value = "";
+
+  setSupplierQuantity(0);
 }
 window.resetFullMaterialFields = resetFullMaterialFields;
 
@@ -1637,22 +2227,25 @@ async function fetchPOInfo() {
 
   const poInput = document.getElementById('bill-code-input');
   const tcInput = document.getElementById('tc-code-input');
+
   if (!poInput || !tcInput) return;
 
-  const poCode = poInput.value.trim();
-  const tcVal  = tcInput.value.trim();
+  // 🔥 LẤY TẤT CẢ PO
+  const poCode = getAllPOValues();
 
-  // ❌ KHÔNG chặn PO chỉ vì TC có giá trị
+  const tcVal = tcInput.value.trim();
+
+  // có TC thì không search PO
   if (tcVal.length > 0) return;
 
-  // 🔑 key để tránh fetch trùng NGỮ CẢNH
   const fetchKey = `${poCode}|${tcVal}`;
+
   if (fetchKey === lastFetchKey) return;
+
   lastFetchKey = fetchKey;
 
   const loader = document.querySelector(".loader-po");
 
-  // PO quá ngắn → KHÔNG fetch, KHÔNG wipe form
   if (poCode.length < 2) {
     loader?.classList.add("hidden");
     return;
@@ -1661,40 +2254,74 @@ async function fetchPOInfo() {
   loader?.classList.remove("hidden");
 
   try {
+
+    console.log('SEARCH MULTI PO:', poCode);
+
+    // ví dụ:
+    // POC260702019,POC260703006
     const data = await window.kbAPI.searchPO(poCode);
+
     materialData = Array.isArray(data) ? data : [];
-renderMaterialData(materialData);
-    // ===== render BRAND =====
-    const selectBrand = document.getElementById('brand_name_select');
+
+    renderMaterialData(materialData);
+
+    // ===== BRAND =====
+    const selectBrand =
+      document.getElementById('brand_name_select');
+
     const brands = [...new Set(
-      materialData.map(item => item.brand_name).filter(Boolean)
+      materialData
+        .map(item => item.brand_name)
+        .filter(Boolean)
     )];
 
     if (selectBrand) {
+
       selectBrand.innerHTML =
         '<option value="">-- Brand --</option>' +
-        brands.map(b => `<option value="${b}">${b}</option>`).join('');
+        brands
+          .map(b => `<option value="${b}">${b}</option>`)
+          .join('');
     }
 
-    document.getElementById('mat_fullname') && (document.getElementById('mat_fullname').value = '');
-    document.getElementById('mat_fullename') && (document.getElementById('mat_fullename').value = '');
-    document.getElementById('vend_name_input') && (document.getElementById('vend_name_input').value = '');
-    document.getElementById('shippingway_input') && (document.getElementById('shippingway_input').value = '');
+
+    document.getElementById('mat_fullname') &&
+      (document.getElementById('mat_fullname').value = '');
+
+    document.getElementById('mat_fullename') &&
+      (document.getElementById('mat_fullename').value = '');
+
+    document.getElementById('vend_name_input') &&
+      (document.getElementById('vend_name_input').value = '');
+
+    document.getElementById('shippingway_input') &&
+      (document.getElementById('shippingway_input').value = '');
+
 
     // auto chọn brand nếu chỉ có 1
     if (brands.length === 1 && selectBrand) {
+
       selectBrand.value = brands[0];
-      selectBrand.dispatchEvent(new Event('change'));
+
+      selectBrand.dispatchEvent(
+        new Event('change')
+      );
     }
 
   } catch (err) {
-    console.error('fetchPOInfo error:', err);
+
+    console.error(
+      'fetchPOInfo error:',
+      err
+    );
+
   } finally {
+
     loader?.classList.add("hidden");
+
   }
 }
 
-window.fetchPOInfo = fetchPOInfo;
 
 // (function () {
 //   const sfKeywords = ['sf', 'ri_sf', 'sf_qty', 'ri_sf_qty'];
@@ -1757,8 +2384,7 @@ function syncTC_PO() {
   if (!tcInput || !poInput) return;
 
   const tcVal = tcInput.value.trim();
-  const poVal = poInput.value.trim();
-
+const poVal = getAllPOValues();
   // ===== CASE 1: có TC → khóa PO =====
   if (tcVal.length > 0) {
     poInput.readOnly = true;
@@ -1889,6 +2515,127 @@ document
   });
 
 
+  // ======================================================
+// MULTIPLE PO INPUT
+// ======================================================
+
+function getAllPOValues() {
+  const values = [];
+
+  document.querySelectorAll('.po-entry-input').forEach(input => {
+    String(input.value || '')
+      .split(',')
+      .map(x => x.trim().toUpperCase())
+      .filter(Boolean)
+      .forEach(po => values.push(po));
+  });
+
+  // bỏ PO trùng
+  return [...new Set(values)].join(',');
+}
+
+window.getAllPOValues = getAllPOValues;
+
+
+function createExtraPOInput(value = '') {
+  const list = document.getElementById('po-input-list');
+  if (!list) return;
+
+  const row = document.createElement('div');
+
+  row.className = 'po-input-row flex items-center gap-2';
+
+  row.innerHTML = `
+    <div class="input-wrap relative flex-1">
+      <input
+        type="text"
+        value="${value}"
+        placeholder="_"
+        autocomplete="off"
+        class="po-entry-input block w-full h-11 md:h-12 rounded-xl
+               border border-slate-300 bg-slate-50 hover:bg-slate-100
+               px-3 py-2 text-base uppercase shadow-sm
+               placeholder:text-gray-400 focus:outline-none
+               focus:ring-2 focus:ring-sky-500"
+      />
+    </div>
+
+    <button
+      type="button"
+      class="btn-remove-po w-11 h-11 md:h-12
+             flex items-center justify-center
+             rounded-xl border border-red-200
+             bg-red-50 hover:bg-red-100
+             text-red-600 text-xl font-bold"
+      title="Remove PO"
+    >
+      −
+    </button>
+  `;
+
+  list.appendChild(row);
+
+  const input = row.querySelector('.po-entry-input');
+  const btnRemove = row.querySelector('.btn-remove-po');
+
+  // tự focus vào PO mới
+  input?.focus();
+
+
+  // Enter -> search tất cả PO
+  input?.addEventListener('keydown', async e => {
+    if (e.key !== 'Enter') return;
+
+    e.preventDefault();
+
+    lastFetchKey = '';
+    await fetchPOInfo();
+  });
+
+
+  // blur -> search tất cả PO
+  input?.addEventListener('blur', async () => {
+    lastFetchKey = '';
+    await fetchPOInfo();
+  });
+
+
+  // nhập PO -> khóa TC
+  input?.addEventListener('input', () => {
+    syncTC_PO?.();
+  });
+
+
+  // xóa PO
+  btnRemove?.addEventListener('click', async () => {
+    row.remove();
+
+    lastFetchKey = '';
+
+    syncTC_PO?.();
+
+    const poList = getAllPOValues();
+
+    if (poList) {
+      await fetchPOInfo();
+    }
+  });
+}
+
+
+// ======================================================
+// BUTTON +
+// ======================================================
+
+document
+  .getElementById('btn-add-po')
+  ?.addEventListener('click', () => {
+
+    if (DETAIL_MODE) return;
+
+    createExtraPOInput('');
+  });
+
 async function fetchPoQtyCurrentSelection() {
   if (DETAIL_MODE) return;
 
@@ -1904,10 +2651,7 @@ async function fetchPoQtyCurrentSelection() {
     const purchaseQty  = Number(json?.original?.purchase_qty ?? 0);
     const containerQty = Number(json?.original?.container_qty ?? 0);
 
-    const pHidden  = document.getElementById('po-purchase-qty');
-    const pDisplay = document.getElementById('po-purchase-qty-display');
-    if (pHidden)  pHidden.value  = purchaseQty;
-    if (pDisplay) pDisplay.value = purchaseQty;
+    setSupplierQuantity(purchaseQty);
 
     const cHidden  = document.getElementById('container-qty');
     const cDisplay = document.getElementById('container-qty-display');
@@ -1921,8 +2665,11 @@ window.fetchPoQtyCurrentSelection = fetchPoQtyCurrentSelection;
 async function fetchPoQtyForRow(row) {
   if (DETAIL_MODE) return;
 
-  const poList = row?.polist || document.getElementById('bill-code-input')?.value?.trim() || "";
-  const matCode = row?.mat_code || row?.mat_codeone || "";
+const poList =
+  row?.polist ||
+  getAllPOValues() ||
+  ""; 
+   const matCode = row?.mat_code || row?.mat_codeone || "";
   const tcCode  = document.getElementById('tc-code-input')?.value?.trim() || "";
 
   if (!poList || !matCode) return;
@@ -1933,10 +2680,7 @@ async function fetchPoQtyForRow(row) {
     const purchaseQty  = Number(json?.original?.purchase_qty ?? 0);
     const containerQty = Number(json?.original?.container_qty ?? 0);
 
-    const pHidden  = document.getElementById('po-purchase-qty');
-    const pDisplay = document.getElementById('po-purchase-qty-display');
-    if (pHidden)  pHidden.value  = purchaseQty;
-    if (pDisplay) pDisplay.value = purchaseQty;
+    setSupplierQuantity(purchaseQty);
 
     const cHidden  = document.getElementById('container-qty');
     const cDisplay = document.getElementById('container-qty-display');
@@ -2017,6 +2761,14 @@ async function applyLanguage(lang) {
 
   // label song ngữ (A4/QC)
   updateLabels?.();
+
+  // REJECT / DEFECT REASON
+  renderRejectReasonDisplay?.();
+
+  const rejectModal = document.getElementById("reject-reason-modal");
+  if (rejectModal && !rejectModal.classList.contains("hidden")) {
+    renderRejectReasonModal?.();
+  }
 
   console.log('🌐 Language applied:', lang);
 }
@@ -2329,6 +3081,8 @@ initLanguageSelect();
       const lang = localStorage.getItem('app_lang') || 'en';
 
   await applyLanguage(lang);
+  await initInspectionCategoryDropdown();
+  bindRejectReasonUI();
 
 
     const form = document.getElementById('item-check-form');
@@ -2356,6 +3110,7 @@ themeToggle.addEventListener('change', () => {
   ?.addEventListener('input', updateTotalsAndPercent);
   // ===== INIT 1 LẦN DUY NHẤT =====
 
+  initAql25Calculator();
   initEnterNextField();
   initLabelLang();
   ensureModalInBody();

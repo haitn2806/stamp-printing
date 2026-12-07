@@ -2,16 +2,43 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';"
-    />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta
+  http-equiv="Content-Security-Policy"
+  content="
+    default-src 'self';
+
+    style-src
+      'self'
+      'unsafe-inline';
+     script-src 'self' 'unsafe-inline';
+    img-src
+      'self'
+      data:
+      blob:
+      file:
+      http://127.0.0.1:8000
+      https://10.30.80.2:8088
+      https://10.30.201.202:8088
+      https://10.50.5.1:8088;
+
+    connect-src
+      'self'
+      http://127.0.0.1:8000
+      https://10.30.80.2:8088
+      https://10.30.201.202:8088
+      https://10.50.5.1:8088;
+  "
+/>
+
+<meta
+  name="viewport"
+  content="width=device-width, initial-scale=1.0"
+/>
 
     <link rel="stylesheet" href="../renderer/dist/style.css" />
     <link rel="stylesheet" href="./assets/toastify.min.css" />
     <script src="./assets/toastify.min.js"></script>
-    <title>Material Warehouse Application - v.1.5.3 阿海</title>
+    <title>Material Warehouse Application - v.1.7.5 阿海</title>
  <style id="qc-print-style4" type="text/x-print-css">
   /* ===== MULTI PAGE PRINT FIX ===== */
 .print-root {

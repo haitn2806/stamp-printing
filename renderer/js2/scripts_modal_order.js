@@ -64,21 +64,26 @@ function endPrintLoading() {
 };
 
 const QC_FIT_SCRIPT = `
-  function fitOne(el, min=6){
+  function fitOne(el, min=8){
     if(!el) return;
     const cell = el.closest('.cell') || el.parentElement;
     if(!cell) return;
 
     let fontSize = parseFloat(getComputedStyle(el).fontSize) || 14;
-    const maxH = cell.getBoundingClientRect().height;
+    const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || fontSize * 1.2;
+    const maxH = lineHeight * 2; // tối đa 2 dòng
     const maxW = cell.getBoundingClientRect().width;
     if(!maxH || !maxW) return;
 
     const oldAlign = cell.style.alignItems;
-    cell.style.alignItems = 'flex-start';
+    cell.style.alignItems = 'center';
 
-    el.style.whiteSpace = 'nowrap';
-    el.style.display = 'block';
+    el.style.whiteSpace = 'normal';
+    el.style.wordBreak = 'break-word';
+    el.style.display = 'flex';
+el.style.alignItems = 'center';
+el.style.justifyContent = 'center';
+el.style.textAlign = 'center';
     el.style.minWidth = '0';
     el.style.overflow = 'hidden';
 
@@ -91,7 +96,8 @@ const QC_FIT_SCRIPT = `
 
   function runFit(){
     document.querySelectorAll('.fit-matname').forEach(el => fitOne(el, 12));
-    document.querySelectorAll('.fit-color').forEach(el => fitOne(el, 6));
+    document.querySelectorAll('.fit-color').forEach(el => fitOne(el, 8));
+    document.querySelectorAll('.fit-color2').forEach(el => fitOne(el, 8));
   }
 
   const raf2 = () => requestAnimationFrame(() => requestAnimationFrame(runFit));

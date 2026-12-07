@@ -115,6 +115,40 @@ saveExcelAs: (sourcePath) => ipcRenderer.invoke("excel:save-as", sourcePath),
 getPurchaseSizeRun: (payload) => ipcRenderer.invoke('kb:getPurchaseSizeRun', payload),
 getRidTotalQtyByRiNo: (payload) =>
   ipcRenderer.invoke('kb:getRidTotalQtyByRiNo', payload),
+selectImage: () =>
+    ipcRenderer.invoke("kb:select-image"),
+
+uploadImage: (filePath) =>
+    ipcRenderer.invoke("kb:upload-image", filePath),
+updateInspectionImage: data =>
+  ipcRenderer.invoke(
+    "kb:update-inspection-image",
+    data
+  ),
+  getApiConfig: () =>
+  ipcRenderer.invoke("kb:get-api-config"),
+  deleteInspectionImage: payload =>
+  ipcRenderer.invoke(
+    "kb:delete-inspection-image",
+    payload
+  ),
+  deleteInspectionImageFile: payload =>
+  ipcRenderer.invoke(
+    "kb:delete-inspection-image-file",
+    payload
+  ),
+  loadInspectionImage: payload =>
+  ipcRenderer.invoke(
+    "kb:load-inspection-image",
+    payload
+  ),
+  saveInspectionRejectSizes: payload =>
+  ipcRenderer.invoke(
+    "kb:save-inspection-reject-sizes",
+    payload
+  ),
+  getInspectionCategories: (payload) =>
+  ipcRenderer.invoke('kb:getInspectionCategories', payload),
   //tem QC
 });
 

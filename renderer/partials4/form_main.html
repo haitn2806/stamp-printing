@@ -1,7 +1,527 @@
 <style>
+  /* =====================================================
+   REJECT GRADING REASON MODAL
+   ===================================================== */
+
+.reject-reason-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 20px;
+
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(7px);
+}
+
+.reject-reason-modal.hidden {
+  display: none;
+}
+
+
+.reject-reason-panel {
+  width: min(620px, 95vw);
+  max-height: 88vh;
+
+  display: flex;
+  flex-direction: column;
+
+  overflow: hidden;
+
+  border: 1px solid #e2e8f0;
+  border-radius: 22px;
+
+  background: #ffffff;
+
+  box-shadow:
+    0 30px 80px rgba(15, 23, 42, 0.30),
+    0 8px 24px rgba(15, 23, 42, 0.16);
+
+  animation: reject-modal-show .18s ease-out;
+}
+
+
+@keyframes reject-modal-show {
+  from {
+    opacity: 0;
+    transform: scale(.96) translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+
+/* ===== HEADER ===== */
+
+.reject-reason-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+
+  padding: 18px 20px;
+
+  border-bottom: 1px solid #e2e8f0;
+}
+
+
+.reject-reason-header h3 {
+  margin: 0;
+
+  color: #0f172a;
+
+  font-size: 18px;
+  font-weight: 800;
+}
+
+
+.reject-reason-header p {
+  margin: 4px 0 0;
+
+  color: #64748b;
+
+  font-size: 13px;
+}
+
+
+.reject-reason-close {
+  width: 36px;
+  height: 36px;
+
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+
+  background: #ffffff;
+
+  color: #475569;
+
+  font-size: 24px;
+  line-height: 1;
+
+  cursor: pointer;
+}
+
+
+.reject-reason-close:hover {
+  color: #dc2626;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+
+/* ===== LIST ===== */
+
+.reject-reason-list {
+  padding: 14px;
+
+  overflow-y: auto;
+
+  background: #f8fafc;
+}
+
+
+.reject-reason-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  min-height: 52px;
+
+  margin-bottom: 8px;
+  padding: 10px 14px;
+
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+
+  background: #ffffff;
+
+  cursor: pointer;
+
+  transition:
+    border-color .15s ease,
+    box-shadow .15s ease,
+    transform .1s ease;
+}
+
+
+.reject-reason-item:last-child {
+  margin-bottom: 0;
+}
+
+
+.reject-reason-item:hover {
+  border-color: #38bdf8;
+
+  box-shadow:
+    0 5px 14px rgba(15, 23, 42, .08);
+
+  transform: translateY(-1px);
+}
+
+
+.reject-reason-item.selected {
+  border-color: #0ea5e9;
+
+  background:
+    linear-gradient(
+      135deg,
+      rgba(14,165,233,.08),
+      rgba(99,102,241,.06)
+    );
+}
+
+
+.reject-reason-checkbox {
+  width: 19px;
+  height: 19px;
+
+  flex: 0 0 auto;
+
+  accent-color: #0284c7;
+
+  cursor: pointer;
+}
+
+
+.reject-reason-text {
+  color: #0f172a;
+
+  font-size: 14px;
+  font-weight: 600;
+
+  line-height: 1.4;
+}
+
+
+/* ===== FOOTER ===== */
+
+.reject-reason-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+
+  gap: 10px;
+
+  padding: 15px 20px;
+
+  border-top: 1px solid #e2e8f0;
+
+  background: #ffffff;
+}
+
+
+.reject-reason-actions-right {
+  display: flex;
+  gap: 10px;
+}
+
+
+.reject-reason-btn {
+  height: 40px;
+
+  padding: 0 17px;
+
+  border-radius: 11px;
+
+  font-size: 14px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+
+.reject-reason-btn.clear {
+  color: #dc2626;
+
+  border: 1px solid #fecaca;
+
+  background: #ffffff;
+}
+
+
+.reject-reason-btn.clear:hover {
+  background: #fef2f2;
+}
+
+
+.reject-reason-btn.cancel {
+  color: #334155;
+
+  border: 1px solid #cbd5e1;
+
+  background: #ffffff;
+}
+
+
+.reject-reason-btn.cancel:hover {
+  background: #f8fafc;
+}
+
+
+.reject-reason-btn.apply {
+  color: #ffffff;
+
+  border: 1px solid #0284c7;
+
+  background: #0284c7;
+}
+
+
+.reject-reason-btn.apply:hover {
+  background: #0369a1;
+}
+
+  .saved-image-wrap {
+  position: relative;
+  display: inline-block;
+  width: 200px;
+  height: 200px;
+  margin-top: 12px;
+}
+
+.saved-image-preview {
+  display: block;
+  width: 200px;
+  height: 200px;
+  box-sizing: border-box;
+
+  object-fit: contain;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 6px;
+  background: #ffffff;
+}
+
+.saved-image-remove {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  z-index: 5;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 30px;
+  height: 30px;
+  padding: 0;
+
+  border: 2px solid #ffffff;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+
+  font-family: Arial, sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.3);
+  transition:
+    transform 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.saved-image-remove:hover {
+  background: #b91c1c;
+  transform: scale(1.08);
+}
+
+.saved-image-remove:active {
+  transform: scale(0.94);
+}
+
+.saved-image-remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
 
   /* ===== SIZE RUN (BEFORE SIGNATURE) ===== */
+.image-preview-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
 
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(7px);
+}
+
+.image-preview-modal.hidden {
+  display: none;
+}
+
+.image-preview-panel {
+  width: min(560px, 95vw);
+  max-height: 90vh;
+  overflow: auto;
+
+  border: 1px solid #e2e8f0;
+  border-radius: 22px;
+  background: #ffffff;
+
+  box-shadow:
+    0 30px 80px rgba(15, 23, 42, 0.30),
+    0 8px 24px rgba(15, 23, 42, 0.16);
+
+  animation: image-modal-show 0.18s ease-out;
+}
+
+@keyframes image-modal-show {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.image-preview-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+
+  padding: 18px 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.image-preview-header h3 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.image-preview-header p {
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.image-modal-close {
+  width: 36px;
+  height: 36px;
+
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+
+  color: #475569;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.image-modal-close:hover {
+  color: #dc2626;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.image-preview-body {
+  padding: 20px;
+  text-align: center;
+  background: #f8fafc;
+}
+.sr-aql-row {
+  box-shadow: inset 0 1px 0 #fed7aa, inset 0 -1px 0 #fed7aa;
+}
+
+.sr-aql-row th,
+.sr-aql-row td {
+  background: linear-gradient(180deg, #fff7ed, #ffedd5);
+  font-weight: 900 !important;
+}
+
+#image-modal-preview {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  max-height: 450px;
+  margin: 0 auto;
+
+  object-fit: contain;
+  border: 1px solid #cbd5e1;
+  border-radius: 16px;
+  background:
+    linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+    linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+  background-size: 20px 20px;
+  background-position:
+    0 0,
+    0 10px,
+    10px -10px,
+    -10px 0;
+}
+
+#image-preview-name {
+  margin-top: 12px;
+  color: #475569;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.image-preview-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+
+  padding: 16px 20px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.image-action-btn {
+  height: 42px;
+  padding: 0 20px;
+
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.image-action-btn.delete {
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  background: #fff;
+}
+
+.image-action-btn.delete:hover {
+  background: #fef2f2;
+}
+
+.image-action-btn.save {
+  color: #ffffff;
+  border: 1px solid #0284c7;
+  background: #0284c7;
+}
+
+.image-action-btn.save:hover {
+  background: #0369a1;
+}
+
+.image-action-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
   
 .sr-table-wrap{
   max-width:max-content;
@@ -1148,6 +1668,40 @@
     font-size: 28px;
   }
 }
+
+.sr-reject-row th {
+  background: linear-gradient(
+    135deg,
+    #fee2e2,
+    #fff1f2
+  );
+  color: #b91c1c;
+}
+
+.sr-reject-row td {
+  background: #fff7f7;
+}
+
+.sr-reject-input {
+  width: 70px;
+  height: 38px;
+  border: 1px solid #fca5a5;
+  border-radius: 10px;
+
+  background: #ffffff;
+  color: #b91c1c;
+
+  font-size: 18px;
+  font-weight: 900;
+  text-align: center;
+
+  outline: none;
+}
+
+.sr-reject-input:focus {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 3px rgba(220,38,38,.12);
+}
 </style>
 <body class="bg-slate-100">
   <!-- SETTINGS MODAL BACKDROP -->
@@ -1738,6 +2292,18 @@
   id="container-qty"
 />
                 </div>
+                <div class="mt-3">
+                  <label for="category-select" class="mb-1.5 block text-sm font-medium text-gray-700" data-i18n="cate">
+                    Category / 分類 / Danh mục
+                  </label>
+                  <select
+                    id="category-select"
+                    name="category"
+                    class="select-ui" 
+                  >
+                    <option value="">--</option>
+                  </select>
+                </div>
               </div>
             </div>
           </div>
@@ -1906,6 +2472,137 @@ class="select-ui"                >
                   class="mt-1 h-11 w-full rounded-xl border border-slate-300 px-4 focus:border-sky-500 focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 bg-white"
                 />
               </div>
+<div class="">
+  <label class="mb-1.5 block text-sm font-medium text-gray-700" data-i18n="img_error"
+                  >Ảnh mô tả lỗi</label
+                >
+  <button id="btn-upload-image" type="button" class="btn">
+    <svg xmlns="http://www.w3.org/2000/svg"
+         class="h-4 w-4"
+         fill="none"
+         viewBox="0 0 24 24"
+         stroke="currentColor">
+      <path stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2"
+            d="M7 16l4-4 4 4m-4-4V4M5 20h14"/>
+    </svg>
+
+    <span>Upload Image</span>
+  </button>
+
+  <!-- Ảnh đã Save thành công -->
+  <div
+  id="saved-image-wrap"
+  class="saved-image-wrap"
+  style="display:none;"
+>
+  <img
+    id="preview-image"
+    alt="Uploaded image"
+    class="saved-image-preview"
+  >
+
+  <button
+    id="btn-remove-saved-image"
+    type="button"
+    class="saved-image-remove"
+    title="Xóa ảnh"
+    aria-label="Xóa ảnh"
+  >
+    ×
+  </button>
+</div>
+
+  <!-- Chỉ có giá trị sau khi upload thành công -->
+  <input type="hidden" id="path_img" name="path_img">
+</div>
+<!-- ===== REJECT GRADING REASON ===== -->
+<!-- ==============================
+     REJECT GRADING REASON
+================================ -->
+<div class="xl:col-span-2">
+
+  <label
+    class="mb-1.5 block text-sm font-medium text-gray-700"
+    data-i18n="section.defect_list"
+  >
+    Defect Reason
+  </label>
+
+  <!-- Input người dùng nhìn thấy -->
+  <input
+    type="text"
+    id="RI_rejectgrading_reason_display"
+    readonly
+    autocomplete="off"
+    class="
+      block w-full h-11 md:h-12
+      rounded-xl
+      border border-slate-300
+      bg-white
+      px-3 py-2
+      text-base
+      cursor-pointer
+      shadow-sm
+      focus:outline-none
+      focus:ring-2
+      focus:ring-sky-500
+    "
+  />
+
+  <!--
+      Giá trị THẬT gửi database.
+      Ví dụ:
+      defect_reason.dirty,defect_reason.torn
+  -->
+  <input
+    type="hidden"
+    id="RI_rejectgrading_reason"
+    name="RI_rejectgrading_reason"
+    value=""
+  />
+
+</div>
+
+
+<!-- ==============================
+     REJECT GRADING QTY
+================================ -->
+<div>
+
+  <label
+    class="mb-1.5 block text-sm font-medium text-gray-700"
+    data-i18n="defect_reason.quantity"
+  >
+    Reject Quantity
+  </label>
+
+  <input
+  readonly
+    type="number"
+    id="RI_rejectgrading_qty"
+    name="RI_rejectgrading_qty"
+    min="0"
+    step="1"
+    value="0"
+    class="
+      block w-full h-11 md:h-12
+      rounded-xl
+      border border-slate-300
+      bg-white
+      px-3 py-2
+      text-base
+      shadow-sm
+      focus:outline-none
+      focus:ring-2
+      focus:ring-sky-500
+    "
+  />
+
+</div>
+
+
 
             </div>
           </div>
@@ -2176,5 +2873,210 @@ class="select-ui"                >
     </div>
   </div>
 </div></div>
+<div id="image-preview-modal" class="image-preview-modal hidden">
+  <div class="image-preview-panel">
+    <div class="image-preview-header">
+      <div>
+        <h3>Preview Image</h3>
+        <p>Kiểm tra ảnh trước khi lưu</p>
+      </div>
 
+      <button
+        id="btn-close-image-modal"
+        type="button"
+        class="image-modal-close"
+      >
+        ×
+      </button>
+    </div>
+
+    <div class="image-preview-body">
+      <img
+        id="image-modal-preview"
+        alt="Image preview"
+      >
+
+      <div id="image-preview-name"></div>
+    </div>
+
+    <div class="image-preview-actions">
+
+      
+      <button
+        id="btn-delete-image-preview"
+        type="button"
+        class="image-action-btn delete" 
+        data-i18n="btn.delete"
+      >
+        Xóa
+      </button>
+
+      <button
+        id="btn-save-image-preview"
+        type="button"
+        class="image-action-btn save"
+        data-i18n="btn.save"
+      >
+        Save
+      </button>
+    </div>
+  </div>
+</div>
+<!-- ==============================
+     REJECT REASON MODAL
+================================ -->
+<div
+  id="reject-reason-modal"
+  class="
+    fixed inset-0 z-[9999]
+    hidden
+    items-center justify-center
+    bg-black/50
+    backdrop-blur-sm
+    p-4
+  "
+>
+
+  <div
+    class="
+      w-full max-w-xl
+      max-h-[85vh]
+      overflow-hidden
+      rounded-2xl
+      bg-white
+      shadow-2xl
+    "
+  >
+
+    <!-- HEADER -->
+    <div
+      class="
+        flex items-center
+        justify-between
+        border-b
+        border-slate-200
+        px-5 py-4
+      "
+    >
+
+      <div>
+        <h3
+          class="text-lg font-bold text-slate-800"
+          data-i18n="defect_reason.modal_title"
+        >
+          Select defect
+        </h3>
+
+        <p
+          class="mt-1 text-xs text-slate-500"
+          data-i18n="defect_reason.modal_desc"
+        >
+          Multiple selection allowed
+        </p>
+      </div>
+
+
+      <button
+        type="button"
+        id="btn-close-reject-reason"
+        class="
+          flex h-9 w-9
+          items-center justify-center
+          rounded-lg
+          border border-slate-200
+          text-xl
+          text-slate-500
+          hover:bg-red-50
+          hover:text-red-600
+        "
+      >
+        ×
+      </button>
+
+    </div>
+
+
+    <!-- DEFECT LIST -->
+    <div
+      id="reject-reason-list"
+      class="
+        max-h-[55vh]
+        space-y-2
+        overflow-y-auto
+        bg-slate-50
+        p-4
+      "
+    >
+    </div>
+
+
+    <!-- FOOTER -->
+    <div
+      class="
+        flex items-center
+        justify-between
+        border-t
+        border-slate-200
+        px-5 py-4
+      "
+    >
+
+      <button
+        type="button"
+        id="btn-clear-reject-reason"
+        class="
+          rounded-xl
+          border border-red-200
+          px-4 py-2
+          text-sm font-semibold
+          text-red-600
+          hover:bg-red-50
+        "
+        data-i18n="btn.delete"
+      >
+        Clear
+      </button>
+
+
+      <div class="flex gap-2">
+
+        <button
+          type="button"
+          id="btn-cancel-reject-reason"
+          class="
+            rounded-xl
+            border border-slate-300
+            px-4 py-2
+            text-sm font-semibold
+            text-slate-600
+            hover:bg-slate-50
+          "
+          data-i18n="confirm.delete.cancel"
+        >
+          Cancel
+        </button>
+
+
+        <button
+          type="button"
+          id="btn-apply-reject-reason"
+          class="
+            rounded-xl
+            bg-sky-600
+            px-5 py-2
+            text-sm font-semibold
+            text-white
+            hover:bg-sky-700
+          "
+          data-i18n="btn.save"
+        >
+          Apply
+        </button>
+
+      </div>
+
+    </div>
+
+  </div>
+</div>
 </body>

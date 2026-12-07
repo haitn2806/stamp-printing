@@ -1,6 +1,692 @@
 <style>
 
-  
+  /* =========================================================
+   DEFECT REASON PICKER
+========================================================= */
+.max-100{
+  max-width: 100px;
+}
+.min-100{
+  min-width: 100px;
+}
+.defect-picker-shell {
+  position: relative;
+  width: 100%;
+  /* min-width: 160px; */
+}
+
+.defect-reason-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 46px 10px 14px !important;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  color: #334155;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  text-align: left !important;
+  text-overflow: ellipsis;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease,
+    background 0.2s ease;
+}
+
+.defect-reason-input::placeholder {
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+.defect-reason-input:hover {
+  border-color: #38bdf8;
+  background: #ffffff;
+}
+
+.defect-reason-input:focus {
+  outline: none;
+  border-color: #0ea5e9;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 4px rgba(14, 165, 233, 0.13),
+    0 8px 20px rgba(15, 23, 42, 0.08);
+}
+
+.defect-reason-input.has-value {
+  border-color: #7dd3fc;
+  background:
+    linear-gradient(180deg, #ffffff 0%, #f0f9ff 100%);
+  color: #0369a1;
+  font-weight: 650;
+}
+
+.defect-picker-button {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: #e0f2fe;
+  color: #0284c7;
+  cursor: pointer;
+  place-items: center;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.defect-picker-button svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Modal wrapper */
+.defect-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.defect-modal.hidden {
+  display: none;
+}
+
+.defect-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      circle at 50% 20%,
+      rgba(14, 165, 233, 0.16),
+      transparent 42%
+    ),
+    rgba(15, 23, 42, 0.68);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+  animation: defectBackdropIn 0.2s ease-out;
+}
+
+.defect-modal-panel {
+  position: relative;
+  width: min(680px, 100%);
+  max-height: min(775px, calc(100vh - 48px));
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 35px 80px rgba(15, 23, 42, 0.32),
+    0 12px 32px rgba(15, 23, 42, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  animation: defectModalIn 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.defect-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22px 24px;
+  border-bottom: 1px solid #e2e8f0;
+  background:
+    radial-gradient(
+      circle at 10% 0%,
+      rgba(56, 189, 248, 0.14),
+      transparent 45%
+    ),
+    linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+}
+
+.defect-modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.defect-modal-icon {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 auto;
+  border: 1px solid #bae6fd;
+  border-radius: 15px;
+  background: linear-gradient(145deg, #e0f2fe, #f0f9ff);
+  color: #0284c7;
+  box-shadow:
+    0 8px 18px rgba(14, 165, 233, 0.15),
+    inset 0 1px 0 #ffffff;
+  place-items: center;
+}
+.min-50{
+  min-width: 62px;
+}
+.defect-modal-icon svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.defect-modal-title-group h3 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.defect-modal-title-group p {
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.defect-modal-close {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #64748b;
+  cursor: pointer;
+  place-items: center;
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease,
+    background 0.2s ease,
+    transform 0.2s ease;
+}
+
+.defect-modal-close:hover {
+  border-color: #fecaca;
+  background: #fff1f2;
+  color: #e11d48;
+  transform: rotate(4deg);
+}
+
+.defect-modal-close svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* Modal body */
+.defect-modal-body {
+  max-height: calc(100vh - 250px);
+  overflow-y: auto;
+  padding: 20px 24px 24px;
+}
+
+.defect-modal-body::-webkit-scrollbar {
+  width: 7px;
+}
+
+.defect-modal-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.defect-modal-body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: #cbd5e1;
+}
+
+.defect-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.defect-search-box > svg {
+  position: absolute;
+  left: 15px;
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: #64748b;
+  stroke-width: 2;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.defect-search-box input {
+  width: 100%;
+  height: 48px;
+  padding: 0 90px 0 44px;
+  border: 1px solid #cbd5e1;
+  border-radius: 14px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 14px;
+  outline: none;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.defect-search-box input:focus {
+  border-color: #38bdf8;
+  background: #ffffff;
+  box-shadow: 0 0 0 4px rgba(14, 165, 233, 0.12);
+}
+
+#defect-search-count {
+  position: absolute;
+  right: 13px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.defect-selected-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-top: 16px;
+  padding: 13px 15px;
+  border: 1px solid #bae6fd;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #f0f9ff, #ffffff);
+}
+
+.defect-selected-summary > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.defect-selected-summary strong {
+  display: inline-grid;
+  min-width: 25px;
+  height: 25px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 12px;
+  place-items: center;
+}
+
+.defect-selected-summary p {
+  margin: 3px 0 0;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Error options */
+.defect-reason-list {
+  display: grid;
+  gap: 11px;
+  margin-top: 17px;
+}
+
+.defect-reason-option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 14px;
+  padding: 15px;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  background: #ffffff;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.035);
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
+}
+
+.defect-reason-option:hover {
+  border-color: #7dd3fc;
+  background: #f8fdff;
+  box-shadow: 0 10px 25px rgba(14, 165, 233, 0.1);
+  transform: translateY(-1px);
+}
+
+.defect-reason-option.is-selected {
+  border-color: #0ea5e9;
+  background:
+    linear-gradient(145deg, #f0f9ff 0%, #ffffff 75%);
+  box-shadow:
+    0 0 0 3px rgba(14, 165, 233, 0.11),
+    0 12px 28px rgba(14, 165, 233, 0.12);
+}
+
+.defect-option-code {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 13px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 15px;
+  font-weight: 800;
+  place-items: center;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    color 0.2s ease;
+}
+
+.defect-reason-option.is-selected .defect-option-code {
+  border-color: #38bdf8;
+  background: linear-gradient(145deg, #0284c7, #0ea5e9);
+  color: #ffffff;
+}
+
+.defect-option-content {
+  min-width: 0;
+  flex: 1;
+}
+
+.defect-option-content strong {
+  display: block;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.defect-option-content span {
+  display: block;
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.defect-option-check {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  flex: 0 0 auto;
+  border: 2px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #ffffff;
+  place-items: center;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    transform 0.2s ease;
+}
+
+.defect-reason-option.is-selected .defect-option-check {
+  border-color: #0284c7;
+  background: #0284c7;
+  transform: scale(1.05);
+}
+
+.defect-option-check svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Empty result */
+.defect-empty-result {
+  display: flex;
+  min-height: 190px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.defect-empty-result.hidden {
+  display: none;
+}
+
+.defect-empty-result svg {
+  width: 38px;
+  height: 38px;
+  margin-bottom: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.defect-empty-result strong {
+  color: #475569;
+  font-size: 14px;
+}
+
+.defect-empty-result span {
+  margin-top: 5px;
+  font-size: 12px;
+}
+
+/* Footer */
+.defect-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 17px 24px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.defect-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.defect-button {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 17px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.defect-button:hover {
+  transform: translateY(-1px);
+}
+
+.defect-button-clear {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e11d48;
+}
+
+.defect-button-clear {
+  border-color: #fecdd3;
+  background: #fff1f2;
+}
+
+.defect-button-cancel {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+}
+
+.defect-button-cancel:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+
+.defect-button-confirm {
+  border: 1px solid #0284c7;
+  background: linear-gradient(145deg, #0284c7, #0ea5e9);
+  color: #ffffff;
+  box-shadow: 0 8px 18px rgba(14, 165, 233, 0.25);
+}
+
+.defect-button-confirm:hover {
+  background: linear-gradient(145deg, #0369a1, #0284c7);
+  box-shadow: 0 11px 23px rgba(14, 165, 233, 0.3);
+}
+
+.defect-button-confirm svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@keyframes defectBackdropIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes defectModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.975);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Dark mode */
+html.dark .defect-modal-panel {
+  border-color: #334155;
+  background: #0f172a;
+}
+
+html.dark .defect-modal-header,
+html.dark .defect-modal-footer {
+  border-color: #334155;
+  background: #111827;
+}
+
+html.dark .defect-modal-title-group h3,
+html.dark .defect-option-content strong {
+  color: #f8fafc;
+}
+
+html.dark .defect-modal-title-group p,
+html.dark .defect-option-content span {
+  color: #94a3b8;
+}
+
+html.dark .defect-modal-body {
+  background: #0f172a;
+}
+
+html.dark .defect-reason-option {
+  border-color: #334155;
+  background: #172033;
+}
+
+html.dark .defect-reason-option.is-selected {
+  border-color: #0ea5e9;
+  background: #0c2539;
+}
+
+html.dark .defect-search-box input {
+  border-color: #334155;
+  background: #172033;
+  color: #f8fafc;
+}
+
+html.dark .defect-selected-summary {
+  border-color: #075985;
+  background: #0c2539;
+}
+
+html.dark .defect-selected-summary p {
+  color: #cbd5e1;
+}
+
+@media (max-width: 640px) {
+  .defect-modal {
+    align-items: flex-end;
+    padding: 10px;
+  }
+
+  .defect-modal-panel {
+    width: 100%;
+    max-height: calc(100vh - 20px);
+    border-radius: 22px;
+  }
+
+  .defect-modal-header,
+  .defect-modal-body,
+  .defect-modal-footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .defect-modal-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .defect-footer-actions {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+  }
+
+  .defect-button-clear {
+    width: 100%;
+  }
+}
 /* ===== UPDATE TOAST (PREMIUM) ===== */
 .update-toast{
   position: fixed;
@@ -1587,8 +2273,19 @@
   id="container-qty"
 />
                 </div>
-             
 
+                <div class="mt-3">
+                  <label for="category-select" class="mb-1.5 block text-sm font-medium text-gray-700" data-i18n="cate">
+                    Category / 分類 / Danh mục
+                  </label>
+                  <select
+                    id="category-select"
+                    name="category"
+                  class="select-ui" 
+                  >
+                    <option value="">--</option>
+                  </select>
+                </div>
               </div>
               
             </div>
@@ -1886,7 +2583,7 @@ class="select-ui"                >
         <table class="min-w-full table-auto text-sm">
           <thead class="bg-slate-100 text-slate-700 text-center font-semibold">
             <tr>
-              <th class="px-4 py-2 border-b" data-i18n="reason">Reason</th>
+              <th class="px-4 py-2 border-b min-50" data-i18n="reason">Reason</th>
               <th class="px-4 py-2 border-b" data-i18n="footage">Footage</th>
               <th class="px-4 py-2 border-b" data-i18n="rate">Rate</th>
               <th class="px-4 py-2 border-b" data-i18n="rejected.reason">Rejected Season</th>
@@ -1898,59 +2595,179 @@ class="select-ui"                >
             <tr class="text-center">
               <td class="px-4 py-2 border-b" data-i18n="color">Stitching Color</td>
               <td class="px-4 py-2 border-b">
-                <input type="number" step="0.01" id="colorQty"
-                  class="input text-right" />
+                <input type="number" step="0.01" id="colorQty"   name="RI_rejectcolor_qty"
+                  class="input text-right max-100" />
               </td>
               <td class="px-4 py-2 border-b">
                 <span id="colorRate">0%</span>
               </td>
+             <!-- Stitching Color -->
+<td class="px-4 py-2 border-b">
+  <div class="defect-picker-shell">
+    <input
+      type="text"
+      id="colorRejectReason"
+      name="RI_rejectcolor_reason"
+      class="input defect-reason-input"
+      data-i18n-placeholder="..."
+      data-selected-reasons=''
+      aria-label="Chọn lý do lỗi Stitching Color"
+      aria-haspopup="dialog"
+      readonly
+    />
+
+    <button
+      type="button"
+      class="defect-picker-button"
+      aria-label="Mở danh sách lỗi"
+      tabindex="-1"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M8 10l4 4 4-4"></path>
+      </svg>
+    </button>
+  </div>
+</td>
+            </tr>
+             <!-- Grading -->
+            <tr class="text-center bg-slate-50">
+              <td class="px-4 py-2 border-b" data-i18n="grading">分类</td>
               <td class="px-4 py-2 border-b">
-                <input type="text"
-                  class="input" />
+                <input type="number" step="0.01" id="gradingqty" name="RI_rejectgrading_qty"
+                  class="input text-right max-100" />
               </td>
+              <td class="px-4 py-2 border-b">
+                <span id="gradingRate">0%</span>
+              </td>
+             <!-- Grading -->
+<td class="px-4 py-2 border-b">
+  <div class="defect-picker-shell">
+    <input
+      type="text"
+      id="gradingRejectReason"
+      name="RI_rejectgrading_reason"
+      class="input defect-reason-input"
+      placeholder="..."
+      aria-label="Chọn lý do lỗi Grading"
+      aria-haspopup="dialog"
+      readonly
+    />
+
+    <button
+      type="button"
+      class="defect-picker-button"
+      aria-label="Mở danh sách lỗi"
+      tabindex="-1"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M8 10l4 4 4-4"></path>
+      </svg>
+    </button>
+  </div>
+</td>
             </tr>
 
             <!-- Character -->
             <tr class="text-center bg-slate-50">
               <td class="px-4 py-2 border-b" data-i18n="character">Character</td>
               <td class="px-4 py-2 border-b">
-                <input type="number" step="0.01" id="characterQty"
-                  class="input text-right" />
+                <input type="number" step="0.01" id="characterQty"  name="RI_rejectcharacter_qty"
+                  class="input text-right max-100" />
               </td>
               <td class="px-4 py-2 border-b">
                 <span id="characterRate">0%</span>
               </td>
-              <td class="px-4 py-2 border-b">
-                <input type="text"
-                  class="input" />
-              </td>
+             <!-- Character -->
+<td class="px-4 py-2 border-b">
+  <div class="defect-picker-shell">
+    <input
+      type="text"
+      id="characterRejectReason"
+      name="RI_rejectcharacter_reason"
+      class="input defect-reason-input"
+      placeholder="..."
+      aria-label="Chọn lý do lỗi Character"
+      aria-haspopup="dialog"
+      readonly
+    />
+
+    <button
+      type="button"
+      class="defect-picker-button"
+      aria-label="Mở danh sách lỗi"
+      tabindex="-1"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M8 10l4 4 4-4"></path>
+      </svg>
+    </button>
+  </div>
+</td>
             </tr>
+           
 
             <!-- Other -->
             <tr class="text-center">
               <td class="px-4 py-2 border-b" data-i18n="other">Other</td>
               <td class="px-4 py-2 border-b">
-                <input type="number" step="0.01" id="otherQty"
-                  class="input text-right" />
+                <input type="number" step="0.01" id="otherQty"  name="RI_rejectother_qty"
+                  class="input text-right max-100" />
               </td>
               <td class="px-4 py-2 border-b">
                 <span id="otherRate">0%</span>
               </td>
-              <td class="px-4 py-2 border-b">
-                <input type="text"
-                  class="input" />
-              </td>
+              <!-- Other -->
+<td class="px-4 py-2 border-b">
+  <div class="defect-picker-shell">
+    <input
+      type="text"
+      id="otherRejectReason"
+      name="RI_rejectother_reason"
+      class="input defect-reason-input"
+      placeholder="..."
+      aria-label="Chọn lý do lỗi Other"
+      aria-haspopup="dialog"
+      readonly
+    />
+
+    <button
+      type="button"
+      class="defect-picker-button"
+      aria-label="Mở danh sách lỗi"
+      tabindex="-1"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M8 10l4 4 4-4"></path>
+      </svg>
+    </button>
+  </div>
+</td>
             </tr>
 
             <!-- TOTAL -->
-            <tr class="bg-amber-100 text-slate-800 font-semibold text-center">
-              <td class="px-4 py-2 border-t" colspan="2" data-i18n="defective.total">
-                Defective Total  
-              </td>
-              <td class="px-4 py-2 border-t" colspan="2">
-                <span id="totalDefect">0</span>
-              </td>
-            </tr>
+<tr
+  id="defectTotalRow"
+  class="bg-amber-100 text-slate-800 font-semibold text-center"
+>
+  <td class="px-4 py-4 border-t min-100" data-i18n="defective.total">
+    Defective Total
+  </td>
+
+  <td class="px-4 py-2 border-t">
+    <span id="totalDefect">0.00</span>
+  </td>
+
+  <td class="px-4 py-2 border-t">
+    <span id="totalDefectRate"></span>
+  </td>
+
+  <td class="px-4 py-2 border-t">
+    <span
+      id="defectAllocationStatus"
+      class="text-xs font-medium"
+    ></span>
+  </td>
+</tr>
           </tbody>
         </table>
       </div>
@@ -1967,14 +2784,14 @@ class="select-ui"                >
       <div class="mb-4 flex items-center gap-6">
         <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700"  >
           <input type="radio" name="remark_type" value="text" checked
-            class="h-4 w-4 text-sky-600 focus:ring-sky-500"  data-i18n="input.typed">
-          Input
+            class="h-4 w-4 text-sky-600 focus:ring-sky-500"  >
+         <span data-i18n="input.typed"></span>
         </label>
 
         <label class="inline-flex items-center gap-2 text-sm font-medium text-slate-700">
           <input type="radio" name="remark_type" value="sign"
-            class="h-4 w-4 text-sky-600 focus:ring-sky-500" data-i18n="input.handwritten">
-          Handwritten
+            class="h-4 w-4 text-sky-600 focus:ring-sky-500" >
+          <span data-i18n="input.handwritten"></span>
         </label>
       </div>
 
@@ -1982,10 +2799,10 @@ class="select-ui"                >
       <div id="remark-textarea-block" class="flex-1">
         <textarea id="RI_remark" rows="14"
           class="textarea h-full"
-          placeholder="Nhập phương án xử lý..."></textarea>
+          placeholder="..."></textarea>
       </div>
 
-      <!-- Sign -->
+      <!-- Sign --> 
       <div id="remark-sign-block" class="hidden mt-4">
         <div class="rounded-xl border border-slate-300 p-2">
           <canvas id="remark-sign-canvas"
@@ -2257,5 +3074,119 @@ class="select-ui"                >
     <div id="ut-bar-fill"></div>
   </div>
   <div id="ut-percent" class="ut-percent">0%</div>
+</div>
+<div
+  id="defect-reason-modal"
+  class="defect-modal hidden"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="defect-modal-title"
+>
+  <div class="defect-modal-backdrop" data-defect-modal-close></div>
+
+  <div class="defect-modal-panel">
+    <!-- Header -->
+    <div class="defect-modal-header">
+      <div class="defect-modal-title-group">
+        <div class="defect-modal-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 9v4"></path>
+            <path d="M12 17h.01"></path>
+            <path d="M10.3 3.7 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 3.7a2 2 0 0 0-3.4 0Z"></path>
+          </svg>
+        </div>
+
+        <div>
+         <h3 id="defect-modal-title" data-i18n="defect_reason.select_title">選擇不良原因</h3> <p data-i18n="defect_reason.select_description">可選擇一個或多個不良項目</p>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        id="defect-modal-close"
+        class="defect-modal-close"
+        aria-label="Đóng"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M18 6 6 18"></path>
+          <path d="m6 6 12 12"></path>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Body -->
+    <div class="defect-modal-body">
+      <div class="defect-search-box">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+
+        <input
+          type="text"
+          id="defect-reason-search"
+          placeholder="..."
+          autocomplete="off"
+        />
+
+        <span id="defect-search-count">3 項不良</span>
+      </div>
+
+      <div class="defect-selected-summary">
+        <div>
+         <span data-i18n="defect_reason.selected">已選擇</span>
+          <strong id="defect-selected-count">0</strong>
+        </div>
+
+       <p id="defect-selected-text">尚未選擇任何不良原因</p>
+      </div>
+
+      <div id="defect-reason-list" class="defect-reason-list"></div>
+
+      <div id="defect-empty-result" class="defect-empty-result hidden">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <path d="m21 21-4.3-4.3"></path>
+        </svg>
+
+      <strong>找不到符合的不良項目</strong> <span>請嘗試輸入其他關鍵字。</span>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="defect-modal-footer">
+      <button
+        type="button"
+        id="defect-reason-clear"
+        class="defect-button defect-button-clear"
+        data-i18n="delete"
+      >
+       清除選擇
+      </button>
+
+      <div class="defect-footer-actions">
+        <button
+          type="button"
+          id="defect-reason-cancel"
+          class="defect-button defect-button-cancel"
+          data-i18n="cancel"
+        >
+         取消
+        </button>
+
+        <button
+          type="button"
+          id="defect-reason-confirm"
+          class="defect-button defect-button-confirm"
+          data-i18n="save"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m5 12 4 4L19 6"></path>
+          </svg>
+          確認
+        </button>
+      </div>
+    </div>
+  </div>
 </div>
 </body>

@@ -1,6 +1,137 @@
 
 (() => {
 
+// Category: main.js lọc A/B/C/D tương ứng iwha/iwhb/iwhc/iwhd.
+let categoryLoadSequence = 0;
+let categorySelectedValue = '';
+
+async function loadInspectionCategories(rmType, selectedValue = '', inferCategory = true) {
+  const select = document.getElementById('category-select');
+  if (!select) return;
+  const sequence = ++categoryLoadSequence;
+  const type = String(rmType || '').trim().toUpperCase();
+  categorySelectedValue = String(selectedValue ?? '');
+  const wantedValue = categorySelectedValue;
+  // Giữ mã đã lưu kể cả khi truy vấn danh mục gặp lỗi.
+  select.replaceChildren(new Option('--', ''));
+  if (wantedValue) {
+    select.add(new Option(wantedValue, wantedValue));
+    select.value = wantedValue;
+  }
+  if (!['A', 'B', 'C', 'D'].includes(type)) {
+    select.disabled = false;
+    return;
+  }
+  select.disabled = true;
+  select.setAttribute('aria-busy', 'true');
+  try {
+    if (!window.kbAPI?.getInspectionCategories) {
+      throw new Error('Thiếu kbAPI.getInspectionCategories trong preload.js');
+    }
+    const lang = document.getElementById('lang-select')?.value
+      || localStorage.getItem('app_lang') || 'en';
+    const rows = await window.kbAPI.getInspectionCategories({ rmType: type, lang });
+    if (sequence !== categoryLoadSequence) return;
+    if (!Array.isArray(rows)) throw new Error('Dữ liệu category không hợp lệ');
+    select.replaceChildren(new Option('--', ''));
+    rows.forEach(row => {
+      if (row?.value == null || String(row.value).trim() === '') return;
+      const option = new Option(row.label || String(row.value), String(row.value));
+      // Keep the English label for matching even when the visible label is Vietnamese.
+      option.dataset.labelEn = row.labelEn || (/^en(?:-|$)/i.test(lang) ? row.label : '') || '';
+      select.add(option);
+    });
+    if (wantedValue && !Array.from(select.options).some(o => o.value === wantedValue)) {
+      select.add(new Option(wantedValue, wantedValue));
+    }
+    select.value = wantedValue;
+    if (inferCategory) autoSelectInspectionCategory();
+  } catch (error) {
+    if (sequence !== categoryLoadSequence) return;
+    console.error('[Category]', error);
+    toastError('Không tải được danh mục Category: ' + error.message);
+  } finally {
+    if (sequence === categoryLoadSequence) {
+      select.disabled = false;
+      select.removeAttribute('aria-busy');
+    }
+  }
+}
+
+function normalizeCategoryMatchText(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim();
+}
+
+function autoSelectInspectionCategory(materialEnglishName) {
+  const select = document.getElementById('category-select');
+  const materialName = materialEnglishName ?? document.getElementById('RI_mat_ename')?.value ?? '';
+  // Keep a saved or manually selected category unchanged.
+  if (!select || select.value || !materialName.trim()) return '';
+
+  const materialTokens = new Set(normalizeCategoryMatchText(materialName).split(/\s+/).filter(Boolean));
+
+  // Business rule: SOFTEE materials map to Suede.
+  if (materialTokens.has('SOFTEE')) {
+    const suedeOption = Array.from(select.options).find(option => {
+      if (!option.value) return false;
+      const searchable = normalizeCategoryMatchText(`${option.dataset.labelEn || ''} ${option.value}`);
+      return searchable.split(/\s+/).includes('SUEDE');
+    });
+    if (suedeOption) {
+      select.value = suedeOption.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return suedeOption.value;
+    }
+  }
+
+  const ignoredWords = new Set(['A', 'AN', 'THE', 'FOR', 'OF', 'AND', 'MATERIAL', 'MATERIALS', 'ETC']);
+  let bestOption = null;
+  let bestScore = 0;
+  for (const option of select.options) {
+    if (!option.value) continue;
+    const englishLabel = option.dataset.labelEn ||
+      option.value.replace(/^IWH[A-D]?_/i, '').replace(/_/g, ' ');
+    const categoryTokens = normalizeCategoryMatchText(englishLabel)
+      .split(/\s+/).filter(token => token && !ignoredWords.has(token));
+    if (!categoryTokens.length) continue;
+    const matchedCount = categoryTokens.filter(token => materialTokens.has(token)).length;
+    if (!matchedCount) continue;
+    const score = matchedCount / categoryTokens.length + (matchedCount === categoryTokens.length ? 0.35 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestOption = option;
+    }
+  }
+  if (bestOption && bestScore >= 0.45) {
+    select.value = bestOption.value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    return bestOption.value;
+  }
+  return '';
+}
+
+function initInspectionCategoryDropdown() {
+  const typeInput = document.getElementById('rm-type-field');
+  const select = document.getElementById('category-select');
+  if (!typeInput || !select || select.dataset.categoryBound === '1') return;
+  select.dataset.categoryBound = '1';
+  select.addEventListener('change', () => { categorySelectedValue = select.value; });
+  typeInput.addEventListener('change', () => {
+    void loadInspectionCategories(typeInput.value, '');
+  });
+  document.getElementById('lang-select')?.addEventListener('change', () => {
+    void loadInspectionCategories(typeInput.value, categorySelectedValue);
+  });
+  return loadInspectionCategories(typeInput.value, select.value);
+}
+
+
+
    const FACTORY_NAME = {
   GL1: 'LianYing',
   GL2: 'LianShun 1',
@@ -8,6 +139,408 @@
   GL4: 'KHRU'
 };
 
+const REJECT_REASON_KEYS = [
+  "defect_reason.defective_material",
+  "defect_reason.color_fading",
+  "defect_reason.uneven_color",
+  "defect_reason.dirty",
+  "defect_reason.torn",
+  "defect_reason.deformed",
+  "defect_reason.logo_defect",
+  "defect_reason.gauge_check",
+  "defect_reason.mismatched_pair"
+];
+
+
+function getSelectedRejectReasonKeys() {
+  const hidden = document.getElementById(
+    "RI_rejectgrading_reason"
+  );
+
+  if (!hidden) return [];
+
+  return String(hidden.value || "")
+    .split(",")
+    .map(x => x.trim())
+    .filter(Boolean);
+}
+
+
+function setSelectedRejectReasonKeys(keys) {
+  const hidden = document.getElementById(
+    "RI_rejectgrading_reason"
+  );
+
+  if (!hidden) return;
+
+  hidden.value = [...new Set(keys)].join(",");
+
+  renderRejectReasonDisplay();
+}
+
+
+function renderRejectReasonDisplay() {
+  const display = document.getElementById(
+    "RI_rejectgrading_reason_display"
+  );
+
+  if (!display) return;
+
+  const keys = getSelectedRejectReasonKeys();
+
+  display.value = keys
+    .map(key => window.i18n?.t(key) || key)
+    .join("; ");
+
+  display.placeholder =
+    window.i18n?.t(
+      "defect_reason.placeholder"
+    ) || "Select defect";
+}
+
+
+function renderRejectReasonModal() {
+  const list = document.getElementById(
+    "reject-reason-list"
+  );
+
+  if (!list) return;
+
+  const selected = new Set(
+    getSelectedRejectReasonKeys()
+  );
+
+  list.innerHTML = "";
+
+  REJECT_REASON_KEYS.forEach(key => {
+
+    const label = document.createElement("label");
+
+    label.className =
+      "flex items-center gap-3 px-4 py-3 " +
+      "rounded-xl border border-slate-200 " +
+      "bg-white hover:bg-sky-50 " +
+      "hover:border-sky-300 cursor-pointer";
+
+
+    const checkbox =
+      document.createElement("input");
+
+    checkbox.type = "checkbox";
+    checkbox.className =
+      "reject-reason-checkbox w-5 h-5";
+
+    checkbox.value = key;
+    checkbox.checked = selected.has(key);
+
+
+    const text =
+      document.createElement("span");
+
+    text.className =
+      "text-sm font-medium text-slate-700";
+
+    text.textContent =
+      window.i18n?.t(key) || key;
+
+
+    label.appendChild(checkbox);
+    label.appendChild(text);
+
+    list.appendChild(label);
+  });
+}
+
+
+function openRejectReasonModal() {
+  const modal = document.getElementById(
+    "reject-reason-modal"
+  );
+
+  if (!modal) return;
+
+  renderRejectReasonModal();
+
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+}
+
+
+function closeRejectReasonModal() {
+  const modal = document.getElementById(
+    "reject-reason-modal"
+  );
+
+  if (!modal) return;
+
+  modal.classList.add("hidden");
+  modal.classList.remove("flex");
+}
+
+
+function applyRejectReasonSelection() {
+  const checked = Array.from(
+    document.querySelectorAll(
+      "#reject-reason-list " +
+      ".reject-reason-checkbox:checked"
+    )
+  );
+
+  const keys = checked.map(
+    checkbox => checkbox.value
+  );
+
+  setSelectedRejectReasonKeys(keys);
+
+  closeRejectReasonModal();
+}
+
+
+function clearRejectReasonSelection() {
+  document
+    .querySelectorAll(
+      "#reject-reason-list " +
+      ".reject-reason-checkbox"
+    )
+    .forEach(checkbox => {
+      checkbox.checked = false;
+    });
+}
+
+
+function bindRejectReasonUI() {
+  if (window.__REJECT_REASON_INIT__) return;
+
+  window.__REJECT_REASON_INIT__ = true;
+
+
+  document
+    .getElementById(
+      "RI_rejectgrading_reason_display"
+    )
+    ?.addEventListener(
+      "click",
+      openRejectReasonModal
+    );
+
+
+  document
+    .getElementById(
+      "btn-apply-reject-reason"
+    )
+    ?.addEventListener(
+      "click",
+      applyRejectReasonSelection
+    );
+
+
+  document
+    .getElementById(
+      "btn-clear-reject-reason"
+    )
+    ?.addEventListener(
+      "click",
+      clearRejectReasonSelection
+    );
+
+
+  document
+    .getElementById(
+      "btn-close-reject-reason"
+    )
+    ?.addEventListener(
+      "click",
+      closeRejectReasonModal
+    );
+
+
+  document
+    .getElementById(
+      "btn-cancel-reject-reason"
+    )
+    ?.addEventListener(
+      "click",
+      closeRejectReasonModal
+    );
+
+
+  document
+    .getElementById(
+      "reject-reason-modal"
+    )
+    ?.addEventListener(
+      "click",
+      e => {
+        if (
+          e.target.id ===
+          "reject-reason-modal"
+        ) {
+          closeRejectReasonModal();
+        }
+      }
+    );
+
+
+  renderRejectReasonDisplay();
+}
+
+function getApiBaseUrlByFactory(factory) {
+  const baseUrlMap = {
+    GL1: "https://10.30.80.2:8088",
+    GL2: "https://10.30.80.2:8088",
+    GL3: "https://10.30.201.202:8088",
+    GL4: "https://10.50.5.1:8088"
+  };
+
+  const baseUrl = baseUrlMap[factory];
+
+  if (!baseUrl) {
+    throw new Error(
+      `Chưa cấu hình API cho factory: ${factory}`
+    );
+  }
+
+  return baseUrl.replace(/\/+$/, "");
+}
+
+async function buildInspectionImageUrl(pathImg) {
+  const value = String(pathImg || "").trim();
+
+  if (!value) {
+    return "";
+  }
+
+  // Nếu database cũ đã lưu URL đầy đủ thì dùng luôn
+  if (/^https?:\/\//i.test(value)) {
+    return value;
+  }
+
+  const ctx = await window.kbAPI.getAppContext();
+  const factory = String(ctx?.factory || "").trim();
+
+  if (!factory) {
+    throw new Error("Không xác định được factory hiện tại.");
+  }
+
+  const apiBaseUrl =
+    getApiBaseUrlByFactory(factory);
+
+  const normalizedPath =
+    value.startsWith("/")
+      ? value
+      : `/${value}`;
+
+  return `${apiBaseUrl}${normalizedPath}`;
+}
+
+async function renderInspectionImage(pathImg) {
+  const pathInput =
+    document.getElementById("path_img");
+
+  const preview =
+    document.getElementById("preview-image");
+
+  const savedWrap =
+    document.getElementById("saved-image-wrap");
+
+  const savedPath =
+    String(pathImg || "").trim();
+
+  if (pathInput) {
+    pathInput.value = savedPath;
+  }
+
+  if (!savedPath) {
+    if (preview) {
+      preview.removeAttribute("src");
+      preview.style.display = "none";
+    }
+
+    if (savedWrap) {
+      savedWrap.style.display = "none";
+    }
+
+    return;
+  }
+
+  try {
+    if (
+      !window.kbAPI?.loadInspectionImage
+    ) {
+      throw new Error(
+        "kbAPI.loadInspectionImage chưa được expose trong preload.js"
+      );
+    }
+
+    const result =
+      await window.kbAPI.loadInspectionImage({
+        path_img: savedPath
+      });
+
+    console.log(
+      "[IMAGE] Load result:",
+      result
+    );
+
+    if (!result?.success) {
+      throw new Error(
+        result?.message ||
+        "Không tải được ảnh."
+      );
+    }
+
+    if (!result?.data_url) {
+      throw new Error(
+        "Main process không trả data_url."
+      );
+    }
+
+    if (preview) {
+      preview.onload = () => {
+        console.log(
+          "[IMAGE] Hiển thị ảnh thành công:",
+          savedPath
+        );
+      };
+
+      preview.onerror = event => {
+        console.error(
+          "[IMAGE] Không render được data URL:",
+          event
+        );
+
+        preview.removeAttribute("src");
+        preview.style.display = "none";
+
+        if (savedWrap) {
+          savedWrap.style.display = "none";
+        }
+      };
+
+      preview.src = result.data_url;
+      preview.style.display = "block";
+    }
+
+    if (savedWrap) {
+      savedWrap.style.display =
+        "inline-block";
+    }
+  } catch (error) {
+    console.error(
+      "[IMAGE] renderInspectionImage error:",
+      error
+    );
+
+    if (preview) {
+      preview.removeAttribute("src");
+      preview.style.display = "none";
+    }
+
+    if (savedWrap) {
+      savedWrap.style.display = "none";
+    }
+  }
+}
 
 
 function formatReleaseNotes(notes){
@@ -52,7 +585,7 @@ async function renderUserFactory() {
     const el2 = document.getElementById('user-factory2');
     if (!el) return;
     if (!el2) return;
-
+   
     const name = FACTORY_NAME[f] || f || '—';
 
 
@@ -420,6 +953,29 @@ function setRIButtonsEnabled(enabled) {
   });
 }
 
+function getAqlSampleQty(totalPurchaseQty) {
+  const qty = Number(totalPurchaseQty || 0);
+
+  if (qty >= 2 && qty <= 8) return 2;
+  if (qty <= 15) return 3;
+  if (qty <= 25) return 5;
+  if (qty <= 50) return 8;
+  if (qty <= 90) return 13;
+  if (qty <= 150) return 20;
+  if (qty <= 280) return 32;
+  if (qty <= 500) return 50;
+  if (qty <= 1200) return 80;
+  if (qty <= 3200) return 125;
+  if (qty <= 10000) return 200;
+  if (qty <= 35000) return 315;
+  if (qty <= 70000) return 500;
+  if (qty <= 120000) return 800;
+  if (qty <= 170000) return 1250;
+  if (qty <= 250000) return 2000;
+
+  return 2000;
+}
+
 
 
 function convertDateString(dateString) {
@@ -459,7 +1015,10 @@ function sumSizeRows(rows, sizeKey = "size", qtyKey = "purchase_qty") {
     .sort((a, b) => Number(a.size) - Number(b.size));
 }
 
+let inspectionDetailLoadSequence = 0;
+
 async function loadInspectionDetail(ri_no) {
+  const loadSequence = ++inspectionDetailLoadSequence;
   clearInterval(window.__RI_AUTO_TIMER__);
   DETAIL_MODE = true;
   lockTC_PO();
@@ -471,11 +1030,25 @@ async function loadInspectionDetail(ri_no) {
     }
 
     const detail = await window.kbAPI.getInspectionDetail(ri_no);
+    if (loadSequence !== inspectionDetailLoadSequence) return;
 
     if (!detail?.inspection) {
       toastError("Không tìm thấy dữ liệu");
       return;
     }
+
+    await renderInspectionImage(
+  detail.inspection?.path_img
+);
+    if (loadSequence !== inspectionDetailLoadSequence) return;
+
+    const savedRmType = detail.inspection.RM_type
+      || document.getElementById('rm-type-field')?.value;
+    const rmTypeField = document.getElementById('rm-type-field');
+    if (rmTypeField) rmTypeField.value = savedRmType || '';
+    await loadInspectionCategories(savedRmType, detail.inspection.category ?? '', false);
+    if (loadSequence !== inspectionDetailLoadSequence) return;
+
 
     // 1) set qty ngoài form trước để summary đọc đúng
     const poQty = Number(detail.inspection?.RM_po_qty ?? 0);
@@ -529,6 +1102,7 @@ async function loadInspectionDetail(ri_no) {
       input.value = val;
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    renderRejectReasonDisplay();
 
     // 3) fix tên material
     if (detail.inspection?.RI_mat_fullname) {
@@ -545,6 +1119,7 @@ async function loadInspectionDetail(ri_no) {
       const en = document.getElementById("mat_fullename");
       if (en) en.value = detail.inspection.RI_mat_fullename;
     }
+    autoSelectInspectionCategory(detail.inspection.RI_mat_ename || detail.inspection.RI_mat_fullename || '');
 
     // 4) rebuild lại list PO
     const poStr = String(detail.inspection?.ERP_po_no || "").trim();
@@ -641,13 +1216,37 @@ const purchaseRes = await window.kbAPI.getPurchaseSizeRun({
   po_list: poStrForSizeRun,
   mat_code: matCode
 });
+if (loadSequence !== inspectionDetailLoadSequence) return;
+const rejectSizeRes = await window.kbAPI.getSizeRunByRI({
+  ri_no,
+  remark: "R"
+});
+if (loadSequence !== inspectionDetailLoadSequence) return;
 
     // 7) load size run purchase + inspect
-  const purchaseRunsRaw = Array.isArray(purchaseRes?.sizes) ? purchaseRes.sizes : [];
-const inspectSizesRaw = Array.isArray(detail?.sizes) ? detail.sizes : [];
+const purchaseRunsRaw =
+  Array.isArray(purchaseRes?.sizes)
+    ? purchaseRes.sizes
+    : [];
 
-const purchaseRuns = sumSizeRows(purchaseRunsRaw, "size", "purchase_qty");
-const inspectRuns = sumSizeRows(inspectSizesRaw, "size", "qty");
+const inspectSizesRaw =
+  Array.isArray(detail?.sizes)
+    ? detail.sizes
+    : [];
+
+const rejectSizesRaw =
+  Array.isArray(rejectSizeRes?.sizes)
+    ? rejectSizeRes.sizes
+    : [];
+
+const purchaseRuns =
+  sumSizeRows(purchaseRunsRaw, "size", "purchase_qty");
+
+const inspectRuns =
+  sumSizeRows(inspectSizesRaw, "size", "qty");
+
+const rejectRuns =
+  sumSizeRows(rejectSizesRaw, "size", "qty");
 
 const purchaseMap = new Map(
   purchaseRuns.map(x => [x.size, x.qty])
@@ -657,15 +1256,21 @@ const inspectMap = new Map(
   inspectRuns.map(x => [x.size, x.qty])
 );
 
+const rejectMap = new Map(
+  rejectRuns.map(x => [x.size, x.qty])
+);
+
 const allSizes = [...new Set([
   ...purchaseRuns.map(x => x.size),
-  ...inspectRuns.map(x => x.size)
+  ...inspectRuns.map(x => x.size),
+  ...rejectRuns.map(x => x.size)
 ])].sort((a, b) => Number(a) - Number(b));
 
 const merged = allSizes.map(size => ({
   size,
   purchase_qty: purchaseMap.get(size) || 0,
-  inspect_qty: inspectMap.get(size) || 0
+  inspect_qty: inspectMap.get(size) || 0,
+  reject_qty: rejectMap.get(size) || 0
 }));
 
 const inspectTotal = merged.reduce(
@@ -673,11 +1278,45 @@ const inspectTotal = merged.reduce(
   0
 );
 
-window.__CURRENT_SIZE_RUNS__ = merged;
-window.renderSizeRuns?.(merged, {
-  total_purchase: poQty,
-  total_inspect: inspectTotal
-});
+// ==================================================
+// RESTORE AQL KHI LOAD DETAIL
+// ==================================================
+
+const isAqlChecked =
+  Number(detail.inspection?.RI_ischanged ?? 0) === 1;
+
+const totalPurchaseBySize = merged.reduce(
+  (sum, row) => sum + Number(row.purchase_qty || 0),
+  0
+);
+
+let finalSizeRuns = merged;
+
+// Nếu DB RI_ischanged = 1 thì tính lại AQL theo size
+if (isAqlChecked) {
+  const sampleTotal =
+    getAqlSampleQty(totalPurchaseBySize);
+
+  finalSizeRuns =
+    allocateAqlQtyBySize(
+      merged,
+      sampleTotal
+    );
+}
+
+// State phải lưu bản đã có aql_qty
+window.__CURRENT_SIZE_RUNS__ =
+  finalSizeRuns;
+
+// Render size run
+window.renderSizeRuns?.(
+  finalSizeRuns,
+  {
+    total_purchase: poQty,
+    total_inspect: inspectTotal,
+    show_aql: isAqlChecked
+  }
+);
     window.__INSPECTION_DETAIL_CACHE__ = detail;
     setRIButtonsEnabled(true);
 
@@ -686,10 +1325,11 @@ window.renderSizeRuns?.(merged, {
     }, 0);
 
   } catch (err) {
+    if (loadSequence !== inspectionDetailLoadSequence) return;
     console.error(err);
     toastError(err.message || "Load detail failed");
   } finally {
-    setLoading(false);
+    if (loadSequence === inspectionDetailLoadSequence) setLoading(false);
   }
 }
 
@@ -734,7 +1374,7 @@ async function loadSidebarInspections(rmType = 'D') {
 
   renderSidebarTable(sidebarInspectionData);
 }
-
+  
 
 function renderSidebarTable(data) {
   const tbody = document.getElementById('sidebar-inspection-table');
@@ -759,13 +1399,13 @@ const poQty = Number(row.RM_po_qty || 0);
 const checkedQty = Number(row.total_inspection_qty || 0);
 
 const poQtyText = poQty.toLocaleString('en-US', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0
 });
 
 const checkedQtyText = checkedQty.toLocaleString('en-US', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0
 });
 const created = fmtYMDSlash(row.created);
     const riDate  = fmtYMDSlash(row.RI_date);
@@ -1096,6 +1736,13 @@ async function submitInspectionForm(e) {
    // 🔥 rất quan trọng
   syncMainPOValue();
 
+  const categorySelect = document.getElementById('category-select');
+  if (categorySelect?.getAttribute('aria-busy') === 'true') {
+    toastError('Danh mục Category đang tải, vui lòng chờ rồi lưu lại.');
+    return;
+  }
+  autoSelectInspectionCategory();
+
   // 1️⃣ mở khóa select bị disabled
   const lockedIds = ['brand_name_select', 'mat_codeone', 'vend_code_select'];
   lockedIds.forEach(id => {
@@ -1109,6 +1756,7 @@ async function submitInspectionForm(e) {
   // 2️⃣ collect payload
   const fd = new FormData(form);
   const payload = Object.fromEntries(fd.entries());
+  if (categorySelect) payload.category = categorySelect.value || null;
 
   // 🔥 FIX RI_ischanged → 0 / 1
   const cb = form.querySelector('input[name="RI_ischanged"]');
@@ -1141,13 +1789,25 @@ async function submitInspectionForm(e) {
 
 await window.kbAPI.saveInspection(payload);
 
+const rejectRows =
+  (window.__CURRENT_SIZE_RUNS__ || [])
+    .map(r => ({
+      size: String(r.size || "").trim(),
+      qty: Number(r.reject_qty || 0)
+    }));
+
+await window.kbAPI.saveInspectionRejectSizes({
+  ri_no: payload.RI_no,
+  rows: rejectRows
+});
+
 if (!DETAIL_MODE && window.__CURRENT_SIZE_RUNS__?.length) {
 
   const rows = window.__CURRENT_SIZE_RUNS__.map(r => ({
     RI_no: payload.RI_no,
     RID_rank: r.size,
     // RID_qty: r.qty,
-    RID_qty: 0,
+    RID_qty: r.inspect_qty || 0,
     RID_remark: 1
   }));
 
@@ -1559,6 +2219,7 @@ try {
 
   if (matFull) matFull.value = item.mat_fullname || '';
   if (matE) matE.value = item.mat_fullename || '';
+  autoSelectInspectionCategory();
   if (custBrand) custBrand.value = item.custbrand_id || '';
   if (brandCode) brandCode.value = item.brand_code || '';
   if (oldCode) oldCode.value = item.mat_oldcode || '';
@@ -1668,6 +2329,7 @@ function fillMaterialFields() {
 
   document.getElementById('mat_fullname') && (document.getElementById('mat_fullname').value = item.mat_fullname || '');
   document.getElementById('mat_fullename') && (document.getElementById('mat_fullename').value = item.mat_fullename || '');
+  autoSelectInspectionCategory(item.mat_fullename || '');
   document.getElementById('RI_custbrand_id') && (document.getElementById('RI_custbrand_id').value = item.custbrand_id || '');
   document.getElementById('mat_oldcode') && (document.getElementById('mat_oldcode').value = item.mat_oldcode || '');
 
@@ -1805,32 +2467,6 @@ renderMaterialData(materialData);
 
 window.fetchPOInfo = fetchPOInfo;
 
-// (function () {
-//   const sfKeywords = ['sf', 'ri_sf', 'sf_qty', 'ri_sf_qty'];
-//   const candidates = Array.from(document.querySelectorAll('input.qty-input, input[name^="RI_"][name$="_qty"]'));
-
-//   const gradeInputs = candidates.filter(input => {
-//     const name = (input.name || '').toLowerCase().trim();
-//     return /^ri_[a-f]_qty$/i.test(name);
-//   });
-
-//   gradeInputs.forEach(input => {
-//     const name = (input.name || '').toLowerCase();
-//     const isSF = sfKeywords.some(k => k && name.includes(k.toLowerCase()));
-//     if (isSF) {
-//       input.readOnly = false;
-//       input.classList.remove('qty-readonly', 'bg-gray-50', 'text-gray-600', 'cursor-not-allowed');
-//       return;
-//     }
-//     input.readOnly = true;
-//     input.classList.add('qty-readonly', 'bg-gray-50', 'text-gray-600', 'cursor-not-allowed');
-//   });
-// })();
-// document.getElementById('RID_LabDate')?.addEventListener('change', function () {
-//   if (!this.value) return;
-//   const parts = this.value.split('-');
-//   this.setAttribute('data-display', `${parts[0]}/${parts[1]}/${parts[2]}`);
-// });
 
 
 function renderPOList(allPO) {
@@ -2134,16 +2770,40 @@ async function applyLanguage(lang) {
 
   await window.i18n.loadLang(lang);
 
-  // text thường
-  document.querySelectorAll('[data-i18n]').forEach(el => {
-    const key = el.dataset.i18n;
-    el.textContent = window.i18n.t(key);
-  });
+  document
+    .querySelectorAll("[data-i18n]")
+    .forEach(el => {
 
-  // label song ngữ (A4/QC)
+      const key = el.dataset.i18n;
+
+      el.textContent =
+        window.i18n.t(key);
+    });
+
+
   updateLabels?.();
 
-  console.log('🌐 Language applied:', lang);
+
+  // ===== REJECT REASON =====
+  renderRejectReasonDisplay?.();
+
+  const rejectModal =
+    document.getElementById(
+      "reject-reason-modal"
+    );
+
+  if (
+    rejectModal &&
+    !rejectModal.classList.contains("hidden")
+  ) {
+    renderRejectReasonModal?.();
+  }
+
+
+  console.log(
+    "🌐 Language applied:",
+    lang
+  );
 }
 
 function initLanguageSelect() {
@@ -2450,6 +3110,31 @@ const escapeHtml = (s) =>
     { "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]
   ));
 
+  function syncRejectGradingQtyFromSizeRun() {
+  const rows = Array.isArray(window.__CURRENT_SIZE_RUNS__)
+    ? window.__CURRENT_SIZE_RUNS__
+    : [];
+
+  const totalReject = rows.reduce((sum, row) => {
+    const qty = Number(row.reject_qty || 0);
+
+    if (!Number.isFinite(qty) || qty < 0) {
+      return sum;
+    }
+
+    return sum + qty;
+  }, 0);
+
+  const rejectQtyEl =
+    document.getElementById("RI_rejectgrading_qty");
+
+  if (rejectQtyEl) {
+    rejectQtyEl.value = totalReject.toFixed(0);
+  }
+
+  return totalReject;
+}
+
 function renderSizeRuns(sizeRuns, summary = {}){
   const sec  = document.querySelector("#size-run-section");
   const grid = sec?.querySelector("#size-run-grid");
@@ -2486,23 +3171,180 @@ function renderSizeRuns(sizeRuns, summary = {}){
               return `<td>${Number.isFinite(q) ? q.toFixed(0) : "0"}</td>`;
             }).join("")}
           </tr>
-                    <tr class="sr-inspect-row">
-            <th data-i18n="inspection_quantity">驗貨數量</th>
-            ${sizeRuns.map(it => {
-              const q = Number(it.inspect_qty || 0);
-              return `<td>${Number.isFinite(q) ? q.toFixed(0) : "0"}</td>`;
-            }).join("")}
-          </tr>
+          ${summary.show_aql ? `
+  <tr class="sr-aql-row">
+    <th data-i18n="fix2">SL AQL</th>
+    ${sizeRuns.map(it => {
+      const q = Number(it.aql_qty || 0);
+      return `<td>${Number.isFinite(q) ? q.toFixed(0) : "0"}</td>`;
+    }).join("")}
+  </tr>
+` : ""}
+<tr class="sr-inspect-row">
+  <th data-i18n="inspection_quantity">驗貨數量</th>
+  ${sizeRuns.map(it => {
+    const q = Number(it.inspect_qty || 0);
+    return `<td>${Number.isFinite(q) ? q.toFixed(0) : "0"}</td>`;
+  }).join("")}
+</tr>
+<tr class="sr-reject-row">
+  <th data-i18n="defect_reason.quantity">
+    Số lượng lỗi
+  </th>
+
+  ${sizeRuns.map(it => {
+    const q = Number(it.reject_qty || 0);
+
+    return `
+      <td>
+        <input
+          class="sr-reject-input"
+          data-size="${escapeHtml(it.size)}"
+          value="${Number.isFinite(q) ? q : 0}"
+        />
+      </td>
+    `;
+  }).join("")}
+</tr>
         </tbody>
       </table>
     </div>
   `;
+  grid
+  .querySelectorAll(".sr-reject-input")
+  .forEach(input => {
+
+    input.addEventListener("input", function () {
+
+      const size =
+        String(this.dataset.size || "").trim();
+
+      let qty = Number(this.value || 0);
+
+      if (!Number.isFinite(qty) || qty < 0) {
+        qty = 0;
+      }
+
+      const row =
+        window.__CURRENT_SIZE_RUNS__
+          ?.find(r =>
+            String(r.size) === size
+          );
+
+      if (row) {
+        row.reject_qty = qty;
+      }
+      syncRejectGradingQtyFromSizeRun();
+    });
+
+  });
  applyLanguage?.(localStorage.getItem("app_lang") || "en");
   if (totalPurchaseEl) totalPurchaseEl.textContent = totalPurchase.toFixed(0);
   if (totalInspectEl) totalInspectEl.textContent = totalInspect.toFixed(0);
+
+  syncRejectGradingQtyFromSizeRun();
 }
+
+
 window.renderSizeRuns = renderSizeRuns;
 
+function allocateAqlQtyBySize(sizeRuns, sampleTotal) {
+  const totalPurchase = sizeRuns.reduce(
+    (sum, r) => sum + Number(r.purchase_qty || 0),
+    0
+  );
+
+  const targetTotal = Math.round(Number(sampleTotal || 0));
+
+  if (!totalPurchase || !targetTotal) {
+    return sizeRuns.map(r => ({
+      ...r,
+      aql_qty: 0
+    }));
+  }
+
+  const rows = sizeRuns.map(r => {
+    const purchaseQty = Number(r.purchase_qty || 0);
+    const raw = purchaseQty / totalPurchase * targetTotal;
+    const base = Math.floor(raw);
+
+    return {
+      ...r,
+      aql_qty: base,
+      __remain: raw - base
+    };
+  });
+
+  let diff = targetTotal - rows.reduce(
+    (sum, r) => sum + Number(r.aql_qty || 0),
+    0
+  );
+
+  rows
+    .sort((a, b) => b.__remain - a.__remain)
+    .forEach(r => {
+      if (diff > 0) {
+        r.aql_qty += 1;
+        diff -= 1;
+      }
+    });
+
+  return rows
+    .sort((a, b) => Number(a.size) - Number(b.size))
+    .map(({ __remain, ...r }) => r);
+}
+
+
+document
+  .querySelector('input[name="RI_ischanged"]')
+  ?.addEventListener("change", function () {
+    if (!window.__CURRENT_SIZE_RUNS__?.length) {
+      showToastWarning?.("Chưa có dữ liệu size.");
+      return;
+    }
+
+    const totalPurchase = window.__CURRENT_SIZE_RUNS__.reduce(
+      (sum, r) => sum + Number(r.purchase_qty || 0),
+      0
+    );
+
+    const totalInspect = window.__CURRENT_SIZE_RUNS__.reduce(
+      (sum, r) => sum + Number(r.inspect_qty || 0),
+      0
+    );
+
+    if (!this.checked) {
+      const resetRows = window.__CURRENT_SIZE_RUNS__.map(r => ({
+        ...r,
+        aql_qty: 0
+      }));
+
+      window.__CURRENT_SIZE_RUNS__ = resetRows;
+
+      renderSizeRuns(resetRows, {
+        total_purchase: totalPurchase,
+        total_inspect: totalInspect,
+        show_aql: false
+      });
+
+      return;
+    }
+
+    const sampleTotal = getAqlSampleQty(totalPurchase);
+
+    const allocated = allocateAqlQtyBySize(
+      window.__CURRENT_SIZE_RUNS__,
+      sampleTotal
+    );
+
+    window.__CURRENT_SIZE_RUNS__ = allocated;
+
+    renderSizeRuns(allocated, {
+      total_purchase: totalPurchase,
+      total_inspect: totalInspect,
+      show_aql: true
+    });
+  });
 
 function buildSizeRunsFromRow(row){
   if (!row || typeof row !== "object") return [];
@@ -2531,7 +3373,8 @@ function buildSizeRunsFromRow(row){
     out.push({
       size,
       purchase_qty: purchaseQty,
-      inspect_qty: 0
+      inspect_qty: 0,
+      reject_qty: 0
     });
   }
 
@@ -2570,7 +3413,8 @@ function syncSizeRunByMaterial() {
     .map(([size, purchase_qty]) => ({
       size,
       purchase_qty,
-      inspect_qty: 0
+      inspect_qty: 0,
+      reject_qty: 0
     }))
     .sort((a, b) => Number(a.size) - Number(b.size));
 
@@ -2596,7 +3440,8 @@ initLanguageSelect();
       const lang = localStorage.getItem('app_lang') || 'en';
 
   await applyLanguage(lang);
-
+  await initInspectionCategoryDropdown();
+  bindRejectReasonUI();
 
     const form = document.getElementById('item-check-form');
   if (form) {
@@ -2867,6 +3712,602 @@ function syncMainPOValue() {
   }
 }
 
+
+
+    const api = window.kbAPI;
+
+    const btnUploadImage =
+        document.getElementById("btn-upload-image");
+
+    const imagePreviewModal =
+        document.getElementById("image-preview-modal");
+
+    const imageModalPreview =
+        document.getElementById("image-modal-preview");
+
+    const imagePreviewName =
+        document.getElementById("image-preview-name");
+
+    const btnSaveImagePreview =
+        document.getElementById("btn-save-image-preview");
+
+    const btnDeleteImagePreview =
+        document.getElementById("btn-delete-image-preview");
+
+    const btnCloseImageModal =
+        document.getElementById("btn-close-image-modal");
+
+    const pathImageInput =
+        document.getElementById("path_img");
+
+    const savedImageWrap =
+        document.getElementById("saved-image-wrap");
+
+    const savedImagePreview =
+        document.getElementById("preview-image");
+
+    const btnRemoveSavedImage =
+        document.getElementById("btn-remove-saved-image");
+
+    let pendingImagePath = "";
+    let pendingImageName = "";
+    let isUploadingImage = false;
+
+    console.log("Image upload init:", {
+        apiExists: Boolean(api),
+        selectImage: typeof api?.selectImage,
+        uploadImage: typeof api?.uploadImage,
+        btnUploadImage: Boolean(btnUploadImage),
+        imagePreviewModal: Boolean(imagePreviewModal)
+    });
+
+    if (!btnUploadImage) {
+        console.error("Không tìm thấy #btn-upload-image");
+        return;
+    }
+
+    if (!api) {
+        console.error("Không tìm thấy window.kbAPI");
+        btnUploadImage.disabled = true;
+        return;
+    }
+
+    if (typeof api.selectImage !== "function") {
+        console.error(
+            "window.kbAPI.selectImage chưa được expose trong preload"
+        );
+
+        btnUploadImage.disabled = true;
+        return;
+    }
+
+    if (typeof api.uploadImage !== "function") {
+        console.error(
+            "window.kbAPI.uploadImage chưa được expose trong preload"
+        );
+
+        btnUploadImage.disabled = true;
+        return;
+    }
+
+    function localPathToFileUrl(filePath) {
+        if (!filePath) return "";
+
+        if (filePath.startsWith("file://")) {
+            return filePath;
+        }
+
+        const normalizedPath =
+            filePath.replace(/\\/g, "/");
+
+        const encodedPath = normalizedPath
+            .split("/")
+            .map((part, index) => {
+                if (
+                    index === 0 &&
+                    /^[a-zA-Z]:$/.test(part)
+                ) {
+                    return part;
+                }
+
+                return encodeURIComponent(part);
+            })
+            .join("/");
+
+        return `file:///${encodedPath}`;
+    }
+
+    function openImageModal() {
+        if (!imagePreviewModal) {
+            console.error(
+                "Không tìm thấy #image-preview-modal"
+            );
+            return;
+        }
+
+        imagePreviewModal.classList.remove("hidden");
+        imagePreviewModal.classList.add("flex");
+        document.body.style.overflow = "hidden";
+    }
+
+    function closeImageModal() {
+        if (!imagePreviewModal) return;
+
+        imagePreviewModal.classList.add("hidden");
+        imagePreviewModal.classList.remove("flex");
+        document.body.style.overflow = "";
+    }
+
+    function clearPendingImage() {
+        pendingImagePath = "";
+        pendingImageName = "";
+
+        if (imageModalPreview) {
+            imageModalPreview.onload = null;
+            imageModalPreview.onerror = null;
+            imageModalPreview.removeAttribute("src");
+        }
+
+        if (imagePreviewName) {
+            imagePreviewName.textContent = "";
+        }
+    }
+
+    function cancelPendingImage() {
+        if (isUploadingImage) return;
+
+        clearPendingImage();
+        closeImageModal();
+    }
+
+    function showSavedImage(imageUrl) {
+        if (!imageUrl) return;
+
+        if (savedImagePreview) {
+            savedImagePreview.src = imageUrl;
+            savedImagePreview.style.display = "block";
+        }
+
+        if (savedImageWrap) {
+            savedImageWrap.style.display = "block";
+        }
+    }
+
+    function clearSavedImage() {
+        if (pathImageInput) {
+            pathImageInput.value = "";
+        }
+
+        if (savedImagePreview) {
+            savedImagePreview.removeAttribute("src");
+            savedImagePreview.style.display = "none";
+        }
+
+        if (savedImageWrap) {
+            savedImageWrap.style.display = "none";
+        }
+    }
+
+    function setUploadingState(uploading) {
+        isUploadingImage = uploading;
+
+        if (btnSaveImagePreview) {
+            btnSaveImagePreview.disabled = uploading;
+            btnSaveImagePreview.textContent =
+                uploading ? "Đang upload..." : "Save";
+        }
+
+        if (btnDeleteImagePreview) {
+            btnDeleteImagePreview.disabled = uploading;
+        }
+
+        if (btnCloseImageModal) {
+            btnCloseImageModal.disabled = uploading;
+        }
+
+        btnUploadImage.disabled = uploading;
+    }
+
+    function getUploadedImageUrl(result) {
+        return (
+            result?.url ||
+            result?.path ||
+            result?.image_url ||
+            result?.imageUrl ||
+            result?.data?.url ||
+            result?.data?.path ||
+            result?.data?.image_url ||
+            result?.data?.imageUrl ||
+            ""
+        );
+    }
+
+    // Chọn ảnh
+    btnUploadImage.addEventListener("click", async () => {
+        if (isUploadingImage) return;
+
+        console.log("Đã click Upload Image");
+
+        try {
+            // Bắt buộc phải await
+            const result = await api.selectImage();
+
+            console.log("selectImage result:", result);
+
+            if (!result) {
+                alert("Main process không trả về kết quả.");
+                return;
+            }
+
+            if (result.canceled) {
+                console.log("Người dùng đã hủy chọn ảnh.");
+                return;
+            }
+
+            if (!result.success) {
+                alert(
+                    result.message ||
+                    "Không thể chọn ảnh."
+                );
+                return;
+            }
+
+            const selectedFilePath =
+                result.filePath ||
+                result.path ||
+                result.filePaths?.[0] ||
+                "";
+
+            if (!selectedFilePath) {
+                alert("Không nhận được đường dẫn ảnh.");
+                return;
+            }
+
+            clearPendingImage();
+
+            pendingImagePath = selectedFilePath;
+
+            pendingImageName =
+                result.fileName ||
+                selectedFilePath
+                    .replace(/\\/g, "/")
+                    .split("/")
+                    .pop() ||
+                "Image";
+
+            const previewUrl =
+                result.previewUrl ||
+                localPathToFileUrl(selectedFilePath);
+
+            console.log("Preview URL:", previewUrl);
+
+            if (!imageModalPreview) {
+                alert(
+                    "Không tìm thấy thẻ #image-modal-preview"
+                );
+                return;
+            }
+
+            imageModalPreview.onload = () => {
+                console.log("Preview ảnh thành công.");
+            };
+
+            imageModalPreview.onerror = event => {
+                console.error(
+                    "Không preview được ảnh:",
+                    previewUrl,
+                    event
+                );
+
+                alert(
+                    "Đã chọn ảnh nhưng không thể hiển thị preview."
+                );
+            };
+
+            imageModalPreview.src = previewUrl;
+
+            if (imagePreviewName) {
+                imagePreviewName.textContent =
+                    pendingImageName;
+            }
+
+            openImageModal();
+        } catch (error) {
+            console.error("Select image error:", error);
+
+            alert(
+                "Không thể mở hộp chọn ảnh.\n\n" +
+                (error?.message || String(error))
+            );
+        }
+    });
+
+
+    function getRelativeImagePath(imageUrl) {
+  const value = String(imageUrl || "").trim();
+
+  if (!value) return "";
+
+  if (value.startsWith("/")) {
+    return value;
+  }
+
+  try {
+    return new URL(value).pathname;
+  } catch {
+    return value;
+  }
+}
+    // Save mới upload
+btnSaveImagePreview?.addEventListener(
+  "click",
+  async event => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (isUploadingImage) return;
+
+    if (!pendingImagePath) {
+      alert("Chưa chọn ảnh.");
+      return;
+    }
+
+    const riNo = String(
+      document.getElementById("RI_no")?.value || ""
+    ).trim();
+
+    if (!riNo) {
+      alert("Chưa có RI_no.");
+      return;
+    }
+
+    // Lưu lại path ảnh cũ trước khi thay ảnh
+    const oldPathImg = String(
+      pathImageInput?.value || ""
+    ).trim();
+
+    setUploadingState(true);
+
+    try {
+      // 1. Upload ảnh mới
+      const uploadResult =
+        await window.kbAPI.uploadImage(
+          pendingImagePath
+        );
+
+      if (!uploadResult?.success) {
+        throw new Error(
+          uploadResult?.message ||
+          "Upload ảnh mới thất bại."
+        );
+      }
+
+      const uploadedUrl =
+        getUploadedImageUrl(uploadResult);
+
+      if (!uploadedUrl) {
+        throw new Error(
+          "Server không trả về đường dẫn ảnh mới."
+        );
+      }
+
+      const newPathImg =
+        getRelativeImagePath(uploadedUrl);
+
+      if (!newPathImg) {
+        throw new Error(
+          "Không xác định được path ảnh mới."
+        );
+      }
+
+      // 2. Cập nhật DB sang ảnh mới
+      const updateResult =
+        await window.kbAPI.updateInspectionImage({
+          RI_no: riNo,
+          path_img: newPathImg
+        });
+
+      if (!updateResult?.success) {
+        throw new Error(
+          updateResult?.message ||
+          "Không cập nhật được ảnh mới vào phiếu."
+        );
+      }
+
+      /*
+       * 3. Chỉ xóa FILE ảnh cũ.
+       * Không được đặt path_img = NULL vì DB vừa lưu path mới.
+       */
+      if (
+        oldPathImg &&
+        oldPathImg !== newPathImg
+      ) {
+        const deleteOldResult =
+          await window.kbAPI.deleteInspectionImageFile({
+            path_img: oldPathImg
+          });
+
+        if (!deleteOldResult?.success) {
+          // Không làm thất bại toàn bộ vì DB đã chuyển sang ảnh mới
+          console.warn(
+  "[IMAGE] Không xóa được file cũ:",
+  {
+    oldPathImg,
+    newPathImg,
+    result: deleteOldResult,
+    message: deleteOldResult?.message,
+    status: deleteOldResult?.status
+  }
+);
+        }
+      }
+
+      // 4. Cập nhật giao diện
+      if (pathImageInput) {
+        pathImageInput.value =
+          updateResult.path_img || newPathImg;
+      }
+
+      await renderInspectionImage(
+        updateResult.path_img || newPathImg
+      );
+
+      if (
+        window.__INSPECTION_DETAIL_CACHE__?.inspection
+      ) {
+        window.__INSPECTION_DETAIL_CACHE__
+          .inspection.path_img =
+            updateResult.path_img || newPathImg;
+      }
+
+      clearPendingImage();
+      closeImageModal();
+
+      alert("Đã thay ảnh thành công.");
+    } catch (error) {
+      console.error(
+        "[IMAGE] Replace image error:",
+        error
+      );
+
+      alert(
+        "Không thể thay ảnh.\n\n" +
+        (
+          error?.message ||
+          "Không xác định được lỗi."
+        )
+      );
+    } finally {
+      setUploadingState(false);
+    }
+  }
+);
+
+    btnDeleteImagePreview?.addEventListener(
+        "click",
+        cancelPendingImage
+    );
+
+    btnCloseImageModal?.addEventListener(
+        "click",
+        cancelPendingImage
+    );
+
+    imagePreviewModal?.addEventListener(
+        "click",
+        event => {
+            if (event.target === imagePreviewModal) {
+                cancelPendingImage();
+            }
+        }
+    );
+
+    document.addEventListener("keydown", event => {
+        if (
+            event.key === "Escape" &&
+            imagePreviewModal &&
+            !imagePreviewModal.classList.contains("hidden")
+        ) {
+            cancelPendingImage();
+        }
+    });
+
+btnRemoveSavedImage?.addEventListener(
+  "click",
+  async event => {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const confirmed = window.confirm(
+      "Bạn có chắc muốn xóa hẳn ảnh này?"
+    );
+
+    if (!confirmed) return;
+
+    const riNo = String(
+      document
+        .getElementById("RI_no")
+        ?.value || ""
+    ).trim();
+
+    const pathImg = String(
+      pathImageInput?.value || ""
+    ).trim();
+
+    if (!riNo) {
+      alert("Không xác định được RI_no.");
+      return;
+    }
+
+    if (!pathImg) {
+      alert("Phiếu không có ảnh để xóa.");
+      return;
+    }
+
+    try {
+      btnRemoveSavedImage.disabled = true;
+
+      const result =
+        await window.kbAPI
+          .deleteInspectionImage({
+            RI_no: riNo,
+            path_img: pathImg
+          });
+
+      console.log(
+        "[IMAGE] delete result:",
+        result
+      );
+
+      if (!result?.success) {
+        throw new Error(
+          result?.message ||
+          "Không thể xóa ảnh."
+        );
+      }
+
+      clearSavedImage();
+
+      // Cập nhật dữ liệu cache hiện tại
+      if (
+        window
+          .__INSPECTION_DETAIL_CACHE__
+          ?.inspection
+      ) {
+        window
+          .__INSPECTION_DETAIL_CACHE__
+          .inspection
+          .path_img = null;
+      }
+
+      alert("Đã xóa ảnh thành công.");
+    } catch (error) {
+      console.error(
+        "[IMAGE] delete error:",
+        error
+      );
+
+      alert(
+        "Không thể xóa ảnh.\n\n" +
+        (
+          error?.message ||
+          "Lỗi không xác định."
+        )
+      );
+    } finally {
+      btnRemoveSavedImage.disabled = false;
+    }
+  }
+);
+
+    const existingImageUrl =
+        pathImageInput?.value?.trim();
+
+    if (existingImageUrl) {
+        showSavedImage(existingImageUrl);
+    }
+
+
 async function fetchPOInfoMulti() {
   const tcInput = document.getElementById("tc-code-input");
   const tcVal = tcInput?.value?.trim() || "";
@@ -2928,5 +4369,6 @@ btnAddPO?.addEventListener("click", () => {
   if (!poList) return;
   poList.appendChild(createPOInputRow());
 });
+
 
 })();

@@ -696,7 +696,7 @@ try {
       const isOk = document.querySelector(
         'input[name="RI_ischanged"]'
       )?.checked;
-      const okText = isOk ? "(FIX)" : "";
+      const okText = isOk ? "" : "";
 
       const formattedDate = date
         ? date.replace(

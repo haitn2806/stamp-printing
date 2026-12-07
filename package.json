@@ -1,6 +1,6 @@
 {
   "name": "inspection-warehouse",
-  "version": "1.5.3",
+  "version": "1.7.5",
   "main": "main.js",
   "author": "阿海",
   "type": "commonjs",
@@ -11,13 +11,13 @@
     "predist": "npm run css:build",
     "dist": "electron-builder --win"
   },
-   "publish": [
-      {
-        "provider": "github",
-        "owner": "haitn2806",
-        "repo": "stamp-printing"
-      }
-    ],
+  "publish": [
+    {
+      "provider": "github",
+      "owner": "haitn2806",
+      "repo": "stamp-printing"
+    }
+  ],
   "build": {
     "appId": "com.inspection.warehouse",
     "productName": "Inspection-Warehouse",
@@ -31,11 +31,11 @@
         "from": "assets",
         "to": "assets"
       },
-       {
-    "from": "./renderer/assets/templates",
-    "to": "./renderer/assets/templates"
-  }
-    ], 
+      {
+        "from": "./renderer/assets/templates",
+        "to": "./renderer/assets/templates"
+      }
+    ],
     "files": [
       "main.js",
       "preload.js",
@@ -50,7 +50,6 @@
       "target": "nsis",
       "icon": "./renderer/assets/icon.ico",
       "artifactName": "Inspection-Warehouse-Setup-${version}.${ext}"
- 
     },
     "nsis": {
       "oneClick": true,
@@ -68,6 +67,7 @@
     "tailwindcss": "^3.4.15"
   },
   "dependencies": {
+    "axios": "^1.18.1",
     "dotenv": "^17.2.3",
     "electron-updater": "^6.7.3",
     "exceljs": "^4.4.0",

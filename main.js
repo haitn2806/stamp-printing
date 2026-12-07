@@ -3,6 +3,10 @@ const { randomUUID } = require("crypto");
 const { autoUpdater } = require("electron-updater");
 const path = require("path");
 const fs = require("fs");
+const https = require("https");
+const axios = require("axios");
+const FormData = require("form-data");
+const MAX_SIZE = 5 * 1024 * 1024; // 5MB
 const { saveSession, loadSession, clearSession } = require('./session');
 const {
   sql,
@@ -10,12 +14,68 @@ const {
   getMainPool,
   closeAllPools
 } = require('./db');
+const ALLOWED_INTERNAL_HOSTS = new Set([
+  "10.30.80.2",
+  "10.30.201.202",
+  "10.50.5.1"
+]);
+
+app.on(
+  "certificate-error",
+  (
+    event,
+    webContents,
+    url,
+    error,
+    certificate,
+    callback
+  ) => {
+    try {
+      const parsedUrl = new URL(url);
+
+      const isAllowed =
+        parsedUrl.protocol === "https:" &&
+        ALLOWED_INTERNAL_HOSTS.has(
+          parsedUrl.hostname
+        );
+
+      if (isAllowed) {
+        console.warn(
+          "[certificate-error] Chấp nhận chứng chỉ nội bộ:",
+          {
+            hostname: parsedUrl.hostname,
+            url,
+            error
+          }
+        );
+
+        event.preventDefault();
+        callback(true);
+        return;
+      }
+    } catch (parseError) {
+      console.error(
+        "[certificate-error] URL không hợp lệ:",
+        {
+          url,
+          message: parseError.message
+        }
+      );
+    }
+
+    callback(false);
+  }
+);
 const os = require("os");
 const ExcelJS = require('exceljs');
 
+
+
 autoUpdater.autoDownload = false;
 
-
+const agent = new https.Agent({
+    rejectUnauthorized: false
+});
 
 let rememberedUser = null;
 let rememberedEmployeeName = null;
@@ -24,6 +84,52 @@ function mustEnv(name) {
   const v = process.env[name];
   if (!v) throw new Error(`Missing env: ${name}`);
   return v;
+}
+
+function getSoleUploadUrlsByFactory(factory) {
+  const uploadUrlMap = {
+    GL1: {
+      primary:
+        "https://10.30.80.2:8088/api/inspection/sole/upload",
+
+      fallback:
+        "http://127.0.0.1:8000/api/inspection/sole/upload"
+    },
+
+    GL2: {
+      primary:
+        "https://10.30.80.2:8088/api/inspection/sole/upload",
+
+      fallback:
+        "http://127.0.0.1:8000/api/inspection/sole/upload"
+    },
+
+    GL3: {
+      primary:
+        "https://10.30.201.202:8088/api/inspection/sole/upload",
+
+      fallback:
+        "http://127.0.0.1:8000/api/inspection/sole/upload"
+    },
+
+    GL4: {
+      primary:
+        "https://10.50.5.1:8088/api/inspection/sole/upload",
+
+      fallback:
+        "http://127.0.0.1:8000/api/inspection/sole/upload"
+    }
+  };
+
+  const config = uploadUrlMap[factory];
+
+  if (!config?.primary) {
+    throw new Error(
+      `Chưa cấu hình API upload cho factory: ${factory}`
+    );
+  }
+
+  return config;
 }
 
 
@@ -116,6 +222,25 @@ function getLoginDbConfigByFactory(factory) {
   }
 }
 
+function getApiBaseUrlByFactory(factory) {
+  const baseUrlMap = {
+    GL1: "https://10.30.80.2:8088",
+    GL2: "https://10.30.80.2:8088",
+    GL3: "https://10.30.201.202:8088",
+    GL4: "https://10.50.5.1:8088"
+  };
+
+  const baseUrl = baseUrlMap[factory];
+
+  if (!baseUrl) {
+    throw new Error(
+      `Chưa cấu hình API cho factory: ${factory}`
+    );
+  }
+
+  return baseUrl.replace(/\/+$/, "");
+}
+
 // Nếu bạn muốn lưu SQLite: dùng better-sqlite3 hoặc sqlite3.
 // Demo này lưu JSON cho dễ.
 
@@ -146,6 +271,10 @@ function bindInput(req, key, value) {
 
   // checkbox boolean
   if (key === 'RI_ischanged') {
+    req.input(key, sql.Bit, value === 1 || value === '1' || value === true);
+    return;
+  }
+   if (key === 'is_aql') {
     req.input(key, sql.Bit, value === 1 || value === '1' || value === true);
     return;
   }
@@ -204,13 +333,14 @@ async function getSidebarInspections(rmType = 'A', limit = 500) {
         shouldSumInspectionDetQty
           ? `
       LEFT JOIN (
-        SELECT
-          RI_no,
-          SUM(ISNULL(RID_qty, 0)) AS total_inspection_qty
-        FROM DV_DATA_LAKE.dbo.dv_RM_inspectiondet
-        WHERE isactive = 'Y'
-        GROUP BY RI_no
-      ) d ON d.RI_no = m.RI_no
+    SELECT
+        RI_no,
+        SUM(ISNULL(RID_qty, 0)) AS total_inspection_qty
+    FROM DV_DATA_LAKE.dbo.dv_RM_inspectiondet
+    WHERE isactive = 'Y'
+      AND UPPER(LTRIM(RTRIM(ISNULL(RID_remark, '')))) <> 'R'
+    GROUP BY RI_no
+) d ON d.RI_no = m.RI_no
           `
           : ``
       }
@@ -418,6 +548,46 @@ ipcMain.handle('kb:get-remember', async () => {
 });
 
 
+function loadI18n(lang = "en") {
+  const safeLang = ["en", "vi", "zh", "km"].includes(lang)
+    ? lang
+    : "en";
+   console.log(safeLang,'safeLangsafeLang')
+  const filePath = path.join(
+    __dirname,
+    "renderer",
+    "i18n",
+    `${safeLang}.json`
+  );
+
+  try {
+    const content = fs.readFileSync(filePath, "utf8");
+    return JSON.parse(content);
+  } catch (error) {
+    console.error("[i18n] Cannot load file:", filePath, error);
+    return {};
+  }
+}
+
+
+function translateDefectReasons(value, dictionary = {}) {
+  if (!value) return "";
+
+  const uniqueKeys = [
+    ...new Set(
+      String(value)
+        .split(/[,;，；\r\n]+/)
+        .map(key => key.trim())
+        .filter(Boolean)
+    )
+  ];
+
+  return uniqueKeys
+    .map(key => dictionary[key] || key)
+    .join(", ");
+}
+
+
 ipcMain.on('kb:logout', async () => {
   rememberedUser = null;
   clearSession();
@@ -512,7 +682,6 @@ const pool = await getLoginPool(getLoginDbConfigByFactory(factory));
           AND f.factory_extcode IN ('GL1','GL2','GL3','GL4')
         ORDER BY f.factory_extcode ASC
       `);
-
     if (!rs.recordset.length) return { success: false };
 
     const { user_code, employee_name, dept_code, dept_name } = rs.recordset[0];
@@ -558,7 +727,33 @@ const pool = await getLoginPool(getLoginDbConfigByFactory(factory));
 });
 
 
+ipcMain.handle('kb:getInspectionCategories', async (e, { rmType, lang } = {}) => {
+  const type = String(rmType || '').trim().toUpperCase();
+  if (!['A', 'B', 'C', 'D'].includes(type)) return [];
 
+  const sharedCategories = type === 'A' || type === 'B';
+  const fieldCode = sharedCategories ? 'iwha' : 'iwh' + type.toLowerCase();
+
+  const language = String(lang || global.__APP_CONTEXT__?.lang || 'en').toLowerCase();
+  const nameColumn = ['vi', 'vn'].includes(language) ? 'field_name_VN' : 'field_name_EN';
+
+  const pool = await getMainDb();
+  const result = await pool.request()
+    .input('fieldCode', sql.NVarChar, fieldCode)
+    .input('sharedFieldCode', sql.NVarChar, sharedCategories ? 'iwhb' : null)
+    .query(`
+      SELECT
+        reference_code AS value,
+        ${nameColumn} AS label,
+        field_name_EN AS labelEn
+      FROM DV_DATA_LAKE.dbo.dv_fieldreference
+      WHERE LOWER(LTRIM(RTRIM(field_code))) IN (@fieldCode, @sharedFieldCode)
+        AND ISNULL(reference_code, '') <> ''
+      ORDER BY ${nameColumn}, reference_code
+    `);
+
+  return result.recordset;
+});
 
 ipcMain.handle('kb:saveInspection', async (e, input) => {
   try {
@@ -578,20 +773,30 @@ ipcMain.handle('kb:saveInspection', async (e, input) => {
       'RI_vend_code','RI_vend_name','RI_custbrand_id','RI_brand_name','RI_date',
       'RI_thickness_spec','RI_thickness_actual','RI_hardness_spec','RI_hardness_actual',
       'RI_A_qty','RI_B_qty','RI_C_qty','RI_D_qty','RI_E_qty','RI_F_qty','RI_R_qty',
-      'RI_rejectcolor_qty','RI_rejectcolor_reason',
+      'RI_rejectcolor_qty','RI_rejectcolor_reason','RI_rejectgrading_reason','RI_rejectgrading_qty',
       'RI_rejectcharacter_qty','RI_rejectcharacter_reason',
       'RI_rejectother_qty','RI_rejectother_reason','RI_mat_oldcode',
       'ERP_po_no','ERP_tc_code',
-      'RI_remark','RI_remark_sign',
+      'RI_remark','RI_remark_sign','is_aql',
       'RI_manager_sign','RI_storekeeper_sign','RI_inspector_sign',
-      'RI_brand_code','RM_type'
+      'RI_brand_code', 'RM_type', 'category'
     ];
 
     const data = {};
     allowedFields.forEach(k => { if (k in input) data[k] = input[k]; });
 
+    // Normalize purchase order numbers before INSERT / UPDATE
+    if (typeof data.ERP_po_no === 'string') {
+      data.ERP_po_no = data.ERP_po_no.toUpperCase();
+    }
+    // Tự động viết hoa mã container TC
+if (typeof data.ERP_tc_code === 'string') {
+    data.ERP_tc_code = data.ERP_tc_code.toUpperCase();
+}
+
     // force boolean
     if ('RI_ischanged' in data) data.RI_ischanged = data.RI_ischanged ? 1 : 0;
+    if ('is_aql' in data) data.is_aql = data.is_aql ? 1 : 0;
 
     if (!data.RI_no) throw new Error('Missing RI_no');
 
@@ -680,17 +885,24 @@ ipcMain.handle('kb:getRidList', async (e, { ri_no }) => {
 
     const pool = await getMainDb();
 
-    const query = `
+const query = `
     SELECT
-  RID_no,
-  MAX(user_name_created) AS RID_created_by,
-  MAX(RID_remark)        AS RID_remark
-FROM dv_RM_inspectiondet
-WHERE RI_no = @ri_no
-  AND isactive = 'Y'
-GROUP BY RID_no
-ORDER BY CAST(MAX(RID_remark) AS INT)
-    `;
+        RID_no,
+        MAX(user_name_created) AS RID_created_by,
+        MAX(RID_remark) AS RID_remark
+    FROM dv_RM_inspectiondet
+    WHERE RI_no = @ri_no
+      AND isactive = 'Y'
+      AND UPPER(LTRIM(RTRIM(ISNULL(RID_remark, '')))) <> 'R'
+    GROUP BY RID_no
+    ORDER BY
+        CASE
+            WHEN TRY_CONVERT(INT, MAX(RID_remark)) IS NULL THEN 1
+            ELSE 0
+        END,
+        TRY_CONVERT(INT, MAX(RID_remark)),
+        MAX(RID_remark)
+`;
 
     const result = await pool.request()
       .input('ri_no', sql.NVarChar, ri_no)
@@ -715,66 +927,198 @@ ORDER BY CAST(MAX(RID_remark) AS INT)
 // lấy data detail theo RI_no
 // lấy data detail theo RI_no
 ipcMain.handle('get-inspection-detail', async (event, riNo) => {
-  try {
+    try {
+        if (!riNo || typeof riNo !== 'string') {
+            throw new Error('Invalid RI_no');
+        }
 
-    if (!riNo || typeof riNo !== 'string') {
-      throw new Error('Invalid RI_no');
+        const pool = await getMainDb();
+
+        // ===== 1. MASTER =====
+        const inspectionResult = await pool.request()
+            .input('riNo', sql.NVarChar, riNo)
+            .query(`
+                SELECT *
+                FROM dv_RM_inspection
+                WHERE RI_no = @riNo
+                  AND isactive = 'Y'
+            `);
+
+        const inspection = inspectionResult.recordset[0];
+
+        // ===== 2. HISTORY RECORD =====
+        const recordsResult = await pool.request()
+            .input('riNo', sql.NVarChar, riNo)
+            .query(`
+                SELECT *
+                FROM dv_RM_InspectionRecord
+                WHERE ri_no = @riNo
+                ORDER BY ri_sliceNO
+            `);
+
+        const records = recordsResult.recordset;
+
+        // ===== 3. SIZE SUMMARY =====
+        // Không tính những dòng có RID_remark = R
+        const sizeResult = await pool.request()
+            .input('riNo', sql.NVarChar, riNo)
+            .query(`
+                SELECT
+                    RID_rank AS size,
+                    SUM(ISNULL(RID_qty, 0)) AS qty
+                FROM DV_DATA_LAKE.dbo.dv_RM_inspectiondet
+                WHERE RI_no = @riNo
+                  AND isactive = 'Y'
+                  AND UPPER(LTRIM(RTRIM(ISNULL(RID_remark, '')))) <> 'R'
+                GROUP BY RID_rank
+                ORDER BY RID_rank
+            `);
+
+        const sizes = sizeResult.recordset;
+
+        return {
+            inspection,
+            records,
+            sizes
+        };
+    } catch (err) {
+        console.error('Error fetching inspection detail:', err);
+        throw err;
     }
+});
+
+ipcMain.handle(
+  "kb:save-inspection-reject-sizes",
+  async (e, { ri_no, rows }) => {
 
     const pool = await getMainDb();
+    const tx = new sql.Transaction(pool);
 
-    // ===== 1. MASTER =====
-    const inspectionResult = await pool.request()
-      .input('riNo', sql.NVarChar, riNo)
-      .query(`
-        SELECT *
-        FROM dv_RM_inspection
-        WHERE RI_no = @riNo
-          AND isactive = 'Y'
-      `);
+    const { name: userName } =
+      getCurrentUser();
 
-    const inspection = inspectionResult.recordset[0];
+    try {
 
-    // ===== 2. HISTORY RECORD =====
-    const recordsResult = await pool.request()
-      .input('riNo', sql.NVarChar, riNo)
-      .query(`
-        SELECT *
-        FROM dv_RM_InspectionRecord
-        WHERE ri_no = @riNo
-        ORDER BY ri_sliceNO
-      `);
+      await tx.begin();
 
-    const records = recordsResult.recordset;
+      // Xóa mềm dữ liệu R cũ
+      await new sql.Request(tx)
+        .input(
+          "RI_no",
+          sql.NVarChar,
+          ri_no
+        )
+        .input(
+          "user",
+          sql.NVarChar,
+          userName
+        )
+        .query(`
+          UPDATE DV_DATA_LAKE.dbo.dv_RM_inspectiondet
+          SET
+            isactive = 'N',
+            updated = GETDATE(),
+            user_name_updated = @user
+          WHERE RI_no = @RI_no
+            AND RID_remark = 'R'
+            AND isactive = 'Y'
+        `);
 
-    // ===== 3. SIZE SUMMARY (NEW) =====
-   const sizeResult = await pool.request()
-  .input('riNo', sql.NVarChar, riNo)
-  .query(`
-    SELECT
-      RID_rank AS size,
-      SUM(RID_qty) AS qty
-    FROM DV_DATA_LAKE.dbo.dv_RM_inspectiondet
-    WHERE RI_no = @riNo
-      AND isactive = 'Y'
-    GROUP BY RID_rank
-    ORDER BY RID_rank
-  `);
+      const validRows =
+        (rows || []).filter(r => {
+          const qty = Number(r.qty || 0);
 
-    const sizes = sizeResult.recordset;
+          return (
+            String(r.size || "").trim() &&
+            Number.isFinite(qty) &&
+            qty > 0
+          );
+        });
 
-    // ===== RETURN =====
-    return {
-      inspection,
-      records,
-      sizes   // 👈 thêm cái này
-    };
+      const RID_no = genRid();
 
-  } catch (err) {
-    console.error('Error fetching inspection detail:', err);
-    throw err;
+      for (
+        let i = 0;
+        i < validRows.length;
+        i++
+      ) {
+
+        const r = validRows[i];
+
+        await new sql.Request(tx)
+          .input(
+            "RI_no",
+            sql.NVarChar,
+            ri_no
+          )
+          .input(
+            "RID_no",
+            sql.NVarChar,
+            RID_no
+          )
+          .input(
+            "RID_seqno",
+            sql.Int,
+            i + 1
+          )
+          .input(
+            "RID_rank",
+            sql.NVarChar,
+            r.size
+          )
+          .input(
+            "RID_qty",
+            sql.Decimal(18, 2),
+            Number(r.qty)
+          )
+          .input(
+            "user",
+            sql.NVarChar,
+            userName
+          )
+          .query(`
+            INSERT INTO
+              DV_DATA_LAKE.dbo.dv_RM_inspectiondet
+            (
+              RI_no,
+              RID_no,
+              RID_seqno,
+              RID_rank,
+              RID_qty,
+              RID_remark,
+              isactive,
+              created,
+              user_name_created
+            )
+            VALUES
+            (
+              @RI_no,
+              @RID_no,
+              @RID_seqno,
+              @RID_rank,
+              @RID_qty,
+              'R',
+              'Y',
+              GETDATE(),
+              @user
+            )
+          `);
+      }
+
+      await tx.commit();
+
+      return {
+        success: true,
+        RID_no
+      };
+
+    } catch (err) {
+
+      await tx.rollback();
+      throw err;
+    }
   }
-});
+);
 
 
 
@@ -784,7 +1128,11 @@ ipcMain.handle("kb:exportExcel", async (event, payload) => {
   const templateType = String(payload?.template || "default").toLowerCase();
   const data = payload?.inspection || {};
   const records = Array.isArray(payload?.records) ? payload.records : [];
+const lang = String(
+  payload?.lang || "en"
+).toLowerCase();
 
+const dictionary = loadI18n(lang);
   try {
     // =============================
     // 1) CHỌN FILE SAVE
@@ -846,26 +1194,70 @@ ipcMain.handle("kb:exportExcel", async (event, payload) => {
         d26 && typeof d26 === "object" && "result" in d26 ? d26.result : d26;
 
       sheet.getCell("D31").value = numOrBlank(data.RI_rejectcolor_qty ?? 0);
-      sheet.getCell("H31").value = pick(data.RI_rejectcolor_reason);
+
+      sheet.getCell("D32").value = numOrBlank(data.RI_rejectgrading_qty ?? 0);
 
       sheet.getCell("D33").value = numOrBlank(data.RI_rejectcharacter_qty ?? 0);
-      sheet.getCell("H33").value = pick(data.RI_rejectcharacter_reason);
 
       sheet.getCell("D34").value = numOrBlank(data.RI_rejectother_qty ?? 0);
-      sheet.getCell("H34").value = pick(data.RI_rejectother_reason);
+
+sheet.getCell("H31").value =
+  translateDefectReasons(
+    data.RI_rejectcolor_reason,
+    dictionary
+  );
+
+sheet.getCell("H32").value =
+  translateDefectReasons(
+    data.RI_rejectgrading_reason,
+    dictionary
+  );
+
+sheet.getCell("H33").value =
+  translateDefectReasons(
+    data.RI_rejectcharacter_reason,
+    dictionary
+  );
+
+sheet.getCell("H34").value =
+  translateDefectReasons(
+    data.RI_rejectother_reason,
+    dictionary
+  );
       // sau khi read template
 workbook.calcProperties.fullCalcOnLoad = true;
 
-/// ===== Rejects summary (Deckers) =====
-const color     = Number(data.RI_rejectcolor_qty || 0);
-const character = Number(data.RI_rejectcharacter_qty || 0);
-const other     = Number(data.RI_rejectother_qty || 0);
 
-// IMPORTANT: phải đúng cột mà template đang dùng cho "Footage (sf)"
-// Theo ảnh bạn gửi: Footage nằm ở cột F, Percentage ở cột G
+const rejectTotal = Number(data.RI_R_qty || 0);
+/// ===== Rejects summary (Deckers) =====
+const color = Number(data.RI_rejectcolor_qty || 0);
+const grading = Number(data.RI_rejectgrading_qty || 0);
+const character = Number(data.RI_rejectcharacter_qty || 0);
+const other = Number(data.RI_rejectother_qty || 0);
+
+// Footage
 sheet.getCell("F31").value = color;
+sheet.getCell("F32").value = grading;
 sheet.getCell("F33").value = character;
 sheet.getCell("F34").value = other;
+
+// Percentage
+sheet.getCell("G31").value =
+  rejectTotal > 0 ? color / rejectTotal : 0;
+
+sheet.getCell("G32").value =
+  rejectTotal > 0 ? grading / rejectTotal : 0;
+
+sheet.getCell("G33").value =
+  rejectTotal > 0 ? character / rejectTotal : 0;
+
+sheet.getCell("G34").value =
+  rejectTotal > 0 ? other / rejectTotal : 0;
+
+// Format %
+["G31", "G32", "G33", "G34"].forEach(cell => {
+  sheet.getCell(cell).numFmt = "0.00%";
+});
 
 
 
@@ -1769,6 +2161,12 @@ const companyCode = getCompanyCodeByFactory(factory);
   const cc = companyCode.replace(/'/g, "''");
   const po = poNo.replace(/'/g, "''");
 
+  const poFormatted = po
+    .split(',')
+    .map(x => x.trim())
+    .join("'',''");
+
+
   const query  = `
 SELECT *
 FROM OPENQUERY([DV_SERVER_ERP], '
@@ -1804,7 +2202,7 @@ FROM OPENQUERY([DV_SERVER_ERP], '
        AND m.cofactory_code = ''${cc}''
        AND RIGHT(m.mat_code, LEN(m.mat_code) - 1) = e.mat_codeone
     WHERE a.isactive = ''Y''
-      AND a.po_no = ''${po}''
+      AND a.po_no IN (''${poFormatted}'')
     GROUP BY
         e.mat_codeone,
         e.mat_fullname,
@@ -3174,3 +3572,706 @@ ipcMain.handle('kb:getRidTotalQtyByRiNo', async (e, { ri_no }) => {
     return { success: false, total_qty: 0, message: err.message };
   }
 });
+
+
+
+ipcMain.handle("kb:select-image", async () => {
+    try {
+        const result = await dialog.showOpenDialog({
+            title: "Chọn ảnh",
+            properties: ["openFile"],
+            filters: [
+                {
+                    name: "Image files",
+                    extensions: [
+                        "jpg",
+                        "jpeg",
+                        "png",
+                        "webp",
+                        "gif",
+                        "bmp"
+                    ]
+                }
+            ]
+        });
+
+        if (
+            result.canceled ||
+            !result.filePaths?.length
+        ) {
+            return {
+                success: false,
+                canceled: true
+            };
+        }
+
+        const filePath = result.filePaths[0];
+
+        if (!fs.existsSync(filePath)) {
+            return {
+                success: false,
+                message: "File không tồn tại."
+            };
+        }
+
+        return {
+            success: true,
+            filePath,
+            fileName: path.basename(filePath)
+        };
+    } catch (error) {
+        console.error("kb:select-image error:", error);
+
+        return {
+            success: false,
+            message: error.message
+        };
+    }
+});
+
+// Chỉ được gọi khi người dùng bấm Save
+ipcMain.handle(
+  "kb:upload-image",
+  async (event, filePath) => {
+    try {
+      filePath = String(filePath || "").trim();
+
+      // =========================
+      // 1. VALIDATE FILE
+      // =========================
+
+      if (!filePath) {
+        return {
+          success: false,
+          message: "Không có đường dẫn ảnh."
+        };
+      }
+
+      if (!fs.existsSync(filePath)) {
+        return {
+          success: false,
+          message: "Ảnh không còn tồn tại."
+        };
+      }
+
+      const stat = fs.statSync(filePath);
+
+      if (!stat.isFile()) {
+        return {
+          success: false,
+          message: "Đường dẫn không phải là file."
+        };
+      }
+
+      const maxSize = 10 * 1024 * 1024;
+
+      if (stat.size > maxSize) {
+        return {
+          success: false,
+          message: "Ảnh không được vượt quá 10 MB."
+        };
+      }
+
+      const allowedExtensions = [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp",
+        ".gif",
+        ".bmp"
+      ];
+
+      const extension =
+        path.extname(filePath).toLowerCase();
+
+      if (!allowedExtensions.includes(extension)) {
+        return {
+          success: false,
+          message: "Định dạng ảnh không được hỗ trợ."
+        };
+      }
+
+      // =========================
+      // 2. LẤY FACTORY VÀ URL
+      // =========================
+
+      const factory = mustFactory();
+
+      const {
+        primary,
+        fallback
+      } = getSoleUploadUrlsByFactory(factory);
+
+      /**
+       * Hàm thực hiện upload.
+       *
+       * Mỗi lần gọi phải tạo FormData và ReadStream mới,
+       * vì stream cũ không thể dùng lại khi fallback.
+       */
+      async function uploadToUrl(uploadUrl) {
+        const form = new FormData();
+
+        form.append(
+          "image",
+          fs.createReadStream(filePath),
+          {
+            filename: path.basename(filePath),
+            knownLength: stat.size
+          }
+        );
+
+        console.log("[kb:upload-image] Upload request:", {
+          factory,
+          uploadUrl,
+          filePath
+        });
+
+        return await axios.post(
+          uploadUrl,
+          form,
+          {
+            httpsAgent: agent,
+
+            headers: {
+              ...form.getHeaders()
+            },
+
+            maxBodyLength: Infinity,
+            maxContentLength: Infinity,
+            timeout: 30000
+          }
+        );
+      }
+
+      // =========================
+      // 3. THỬ URL CHÍNH
+      // =========================
+
+      let response;
+      let usedUploadUrl = primary;
+      let fallbackUsed = false;
+
+      try {
+        response = await uploadToUrl(primary);
+      } catch (primaryError) {
+        const status =
+          primaryError.response?.status;
+
+        console.error(
+          "[kb:upload-image] Primary upload failed:",
+          {
+            factory,
+            uploadUrl: primary,
+            status,
+            message:
+              primaryError.response?.data ||
+              primaryError.message
+          }
+        );
+
+        /**
+         * Chỉ fallback nếu:
+         * - API chính trả HTTP 404.
+         * - Có cấu hình fallback.
+         *
+         * Các lỗi 400, 401, 403, 500, timeout,
+         * certificate, ECONNREFUSED... đều không fallback.
+         */
+        if (status !== 404 || !fallback) {
+          throw primaryError;
+        }
+
+        console.warn(
+          "[kb:upload-image] Primary returned 404. Fallback:",
+          fallback
+        );
+
+        // =========================
+        // 4. FALLBACK 127.0.0.1
+        // =========================
+
+        usedUploadUrl = fallback;
+        fallbackUsed = true;
+
+        response = await uploadToUrl(fallback);
+      }
+
+      // =========================
+      // 5. TRẢ KẾT QUẢ
+      // =========================
+
+      console.log("[kb:upload-image] Upload success:", {
+        factory,
+        usedUploadUrl,
+        fallbackUsed,
+        response: response.data
+      });
+
+      return {
+        ...response.data,
+
+        factory,
+        upload_url: usedUploadUrl,
+        fallback_used: fallbackUsed
+      };
+    } catch (error) {
+      const status =
+        error.response?.status || null;
+
+      const serverData =
+        error.response?.data;
+
+      console.error(
+        "[kb:upload-image] Final error:",
+        {
+          status,
+          data: serverData,
+          message: error.message
+        }
+      );
+
+      let message =
+        serverData?.message ||
+        serverData?.error ||
+        error.message ||
+        "Upload ảnh thất bại.";
+
+      // Trường hợp nginx trả HTML
+      if (
+        typeof serverData === "string" &&
+        serverData.includes("<html")
+      ) {
+        message =
+          `Upload thất bại, server trả HTTP ${status || ""}.`;
+      }
+
+      return {
+        success: false,
+        status,
+        message
+      };
+    }
+  }
+);
+
+ipcMain.handle(
+  "kb:update-inspection-image",
+  async (event, payload) => {
+    try {
+      const riNo = String(
+        payload?.RI_no || ""
+      ).trim();
+
+      const pathImg = String(
+        payload?.path_img || ""
+      ).trim();
+
+      if (!riNo) {
+        return {
+          success: false,
+          message: "Thiếu RI_no."
+        };
+      }
+
+      if (!pathImg) {
+        return {
+          success: false,
+          message: "Thiếu path_img."
+        };
+      }
+
+      // Tự động kết nối đúng database theo factory hiện tại
+      const pool = await getMainDb();
+
+      const {
+        code: userCode,
+        name: userName
+      } = getCurrentUser();
+
+      const result = await pool
+        .request()
+        .input(
+          "RI_no",
+          sql.NVarChar,
+          riNo
+        )
+        .input(
+          "path_img",
+          sql.NVarChar,
+          pathImg
+        )
+        .input(
+          "user_code_updated",
+          sql.NVarChar,
+          userCode
+        )
+        .input(
+          "user_name_updated",
+          sql.NVarChar,
+          userName
+        )
+        .query(`
+          UPDATE DV_DATA_LAKE.dbo.dv_RM_inspection
+          SET
+            path_img = @path_img,
+            updated = GETDATE(),
+            user_code_updated = @user_code_updated,
+            user_name_updated = @user_name_updated
+          WHERE RI_no = @RI_no
+            AND isactive = 'Y'
+        `);
+
+      if (!result.rowsAffected?.[0]) {
+        return {
+          success: false,
+          message:
+            `Không tìm thấy phiếu ${riNo}.`
+        };
+      }
+
+      return {
+        success: true,
+        RI_no: riNo,
+        path_img: pathImg
+      };
+    } catch (error) {
+      console.error(
+        "[kb:update-inspection-image]",
+        error
+      );
+
+      return {
+        success: false,
+        message:
+          error?.message ||
+          "Không thể lưu ảnh."
+      };
+    }
+  }
+);
+
+
+ipcMain.handle(
+  "kb:delete-inspection-image",
+  async (_event, payload) => {
+    try {
+      const riNo = String(
+        payload?.RI_no || ""
+      ).trim();
+
+      const pathImg = String(
+        payload?.path_img || ""
+      ).trim();
+
+      if (!riNo) {
+        return {
+          success: false,
+          message: "Thiếu RI_no."
+        };
+      }
+
+      if (!pathImg) {
+        return {
+          success: false,
+          message: "Phiếu không có ảnh để xóa."
+        };
+      }
+const factory = mustFactory();
+    
+const apiBaseUrl =
+  getApiBaseUrlByFactory(factory);
+
+      const deleteUrl =
+        `${apiBaseUrl}/api/inspection/sole/image`;
+
+      console.log(
+        "[kb:delete-inspection-image]",
+        {
+          riNo,
+          pathImg,
+          deleteUrl
+        }
+      );
+
+      /*
+       * Bước 1: xóa file trên Laravel.
+       *
+       * Axios DELETE gửi body thông qua thuộc tính data.
+       */
+const deleteResponse = await axios.delete(deleteUrl, {
+  data: {
+    path_img: pathImg
+  },
+
+  httpsAgent: agent,
+
+  headers: {
+    Accept: "application/json",
+    "Content-Type": "application/json"
+  },
+
+  timeout: 30000
+});
+
+      if (
+        deleteResponse.data?.success === false
+      ) {
+        return {
+          success: false,
+          message:
+            deleteResponse.data?.message ||
+            "Không thể xóa file ảnh."
+        };
+      }
+
+      /*
+       * Bước 2: xóa path_img trong SQL Server.
+       */
+      const pool = await getMainDb();
+
+      const {
+        code: userCode,
+        name: userName
+      } = getCurrentUser();
+
+      const result = await pool.request()
+        .input(
+          "RI_no",
+          sql.NVarChar,
+          riNo
+        )
+        .input(
+          "user_code_updated",
+          sql.NVarChar,
+          userCode
+        )
+        .input(
+          "user_name_updated",
+          sql.NVarChar,
+          userName
+        )
+        .query(`
+          UPDATE dbo.dv_RM_inspection
+          SET
+            path_img = NULL,
+            updated = GETDATE(),
+            user_code_updated = @user_code_updated,
+            user_name_updated = @user_name_updated
+          WHERE RI_no = @RI_no
+            AND isactive = 'Y'
+        `);
+
+      const affected =
+        result.rowsAffected?.[0] || 0;
+
+      if (!affected) {
+        return {
+          success: false,
+          message:
+            `Không tìm thấy phiếu ${riNo}.`
+        };
+      }
+
+      return {
+        success: true,
+        RI_no: riNo,
+        path_img: null
+      };
+    } catch (error) {
+      console.error(
+        "[kb:delete-inspection-image]",
+        error.response?.data ||
+        error.message
+      );
+
+      return {
+        success: false,
+        status:
+          error.response?.status || null,
+        message:
+          error.response?.data?.message ||
+          error.response?.data?.error ||
+          error.message ||
+          "Không thể xóa ảnh."
+      };
+    }
+  }
+);
+
+
+ipcMain.handle(
+  "kb:delete-inspection-image-file",
+  async (_event, payload) => {
+    try {
+      const pathImg = String(
+        payload?.path_img || ""
+      ).trim();
+
+      if (!pathImg) {
+        return {
+          success: true,
+          message: "Không có file cũ cần xóa."
+        };
+      }
+
+      const factory = mustFactory();
+
+      const apiBaseUrl =
+        getApiBaseUrlByFactory(factory);
+
+      const deleteUrl =
+        `${apiBaseUrl}/api/inspection/sole/image`;
+
+      console.log(
+        "[kb:delete-inspection-image-file]",
+        {
+          factory,
+          pathImg,
+          deleteUrl
+        }
+      );
+
+      const deleteResponse =
+        await axios.delete(deleteUrl, {
+          data: {
+            path_img: pathImg
+          },
+
+          httpsAgent: agent,
+
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json"
+          },
+
+          timeout: 30000
+        });
+
+      if (
+        deleteResponse.data?.success === false
+      ) {
+        return {
+          success: false,
+          message:
+            deleteResponse.data?.message ||
+            "Không thể xóa file ảnh cũ."
+        };
+      }
+
+      return {
+        success: true,
+        path_img: pathImg
+      };
+    } catch (error) {
+      console.error(
+        "[kb:delete-inspection-image-file]",
+        {
+          code: error.code,
+          status: error.response?.status,
+          data: error.response?.data,
+          message: error.message
+        }
+      );
+
+      return {
+        success: false,
+        status:
+          error.response?.status || null,
+        message:
+          error.response?.data?.message ||
+          error.response?.data?.error ||
+          error.message ||
+          "Không thể xóa file ảnh cũ."
+      };
+    }
+  }
+);
+
+ipcMain.handle(
+  "kb:load-inspection-image",
+  async (_event, payload) => {
+    try {
+      const pathImg = String(
+        payload?.path_img || ""
+      ).trim();
+
+      if (!pathImg) {
+        return {
+          success: false,
+          message: "Không có đường dẫn ảnh."
+        };
+      }
+
+      const factory = mustFactory();
+      const apiBaseUrl =
+        getApiBaseUrlByFactory(factory);
+
+      const imageUrl = /^https?:\/\//i.test(pathImg)
+        ? pathImg
+        : `${apiBaseUrl}${
+            pathImg.startsWith("/")
+              ? pathImg
+              : `/${pathImg}`
+          }`;
+
+      console.log(
+        "[kb:load-inspection-image]",
+        {
+          factory,
+          pathImg,
+          imageUrl
+        }
+      );
+
+      const response = await axios.get(
+        imageUrl,
+        {
+          responseType: "arraybuffer",
+          httpsAgent: agent,
+          timeout: 30000,
+
+          headers: {
+            Accept: "image/*"
+          }
+        }
+      );
+
+      const contentType =
+        response.headers["content-type"] ||
+        "image/jpeg";
+
+      const base64 = Buffer
+        .from(response.data)
+        .toString("base64");
+
+      return {
+        success: true,
+        path_img: pathImg,
+        image_url: imageUrl,
+        data_url:
+          `data:${contentType};base64,${base64}`
+      };
+    } catch (error) {
+      console.error(
+        "[kb:load-inspection-image]",
+        {
+          code: error.code,
+          status: error.response?.status,
+          contentType:
+            error.response?.headers?.["content-type"],
+          message: error.message
+        }
+      );
+
+      return {
+        success: false,
+        status:
+          error.response?.status || null,
+        message:
+          error.response?.data?.message ||
+          error.message ||
+          "Không tải được ảnh."
+      };
+    }
+  }
+);
