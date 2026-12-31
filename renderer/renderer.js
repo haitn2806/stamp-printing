@@ -31,6 +31,7 @@ async function boot() {
   ]);
 
   // nạp script sau khi DOM đã có partial
+  await loadScript("./js/moisture.js");
   await loadScript("./js/scripts_main.js");
   await loadScript("./js/scripts_modal.js");
   await loadScript("./js/scripts_modal_order.js");

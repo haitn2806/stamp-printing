@@ -204,6 +204,24 @@ const QC_FIT_SCRIPT = `
     document
       .querySelectorAll('.block-qty .cell:not(.r1):not(.qty-label) span')
       .forEach(el => fitQtySpan(el, 6, 14));
+      document.querySelectorAll('.fit-vendor').forEach(el => {
+    const cell = el.closest('.cell');
+    if (!cell) return;
+
+    let fontSize = 8;
+    el.style.fontSize = fontSize + 'px';
+
+    const maxH = cell.clientHeight - 2;
+    const maxW = cell.clientWidth - 4;
+
+    while (
+        (el.scrollHeight > maxH || el.scrollWidth > maxW)
+        && fontSize > 6
+    ) {
+        fontSize -= 0.5;
+        el.style.fontSize = fontSize + 'px';
+    }
+});
   }
 
   const raf2 = () => requestAnimationFrame(() => requestAnimationFrame(runFit));
@@ -1329,6 +1347,24 @@ const extraScript = `
   function runFit() {
     document.querySelectorAll('.fit-matname').forEach(el => fitOne(el, 14));
     document.querySelectorAll('.fit-color').forEach(el => fitOne(el, 8));
+    document.querySelectorAll('.fit-vendor').forEach(el => {
+    const cell = el.closest('.cell');
+    if (!cell) return;
+
+    let fontSize = 8;
+    el.style.fontSize = fontSize + 'px';
+
+    const maxH = cell.clientHeight - 2;
+    const maxW = cell.clientWidth - 4;
+
+    while (
+        (el.scrollHeight > maxH || el.scrollWidth > maxW)
+        && fontSize > 6
+    ) {
+        fontSize -= 0.5;
+        el.style.fontSize = fontSize + 'px';
+    }
+});
   }
 
   // Chạy script sớm và vài lần để đảm bảo kết quả chính xác khi in
@@ -2069,6 +2105,24 @@ const extraScript = `
   function runFit() {
     document.querySelectorAll('.fit-matname').forEach(el => fitOne(el, 14));
     document.querySelectorAll('.fit-color').forEach(el => fitOne(el, 8));
+    document.querySelectorAll('.fit-vendor').forEach(el => {
+    const cell = el.closest('.cell');
+    if (!cell) return;
+
+    let fontSize = 8;
+    el.style.fontSize = fontSize + 'px';
+
+    const maxH = cell.clientHeight - 2;
+    const maxW = cell.clientWidth - 6;
+
+    while (
+        (el.scrollHeight > maxH || el.scrollWidth > maxW)
+        && fontSize > 6
+    ) {
+        fontSize -= 0.5;
+        el.style.fontSize = fontSize + 'px';
+    }
+});
   }
 
   // Chạy script sớm và vài lần để đảm bảo kết quả chính xác khi in

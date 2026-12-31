@@ -9,6 +9,7 @@
   "inspection.number": "លេខបញ្ជាទិញ",
   "container.number": "លេខកុងតឺន័រ",
   "purchase.order": "បញ្ជាទិញ",
+  "send.date": "កាលបរិច្ឆេទផ្ញើទៅធ្វើតេស្ត",
   "delivery.date": "កាលបរិច្ឆេទចែកចាយ",
   "transportation.method": "វិធីដឹកជញ្ជូន",
   "inspection.notes": "ចំណាំ",
@@ -18,6 +19,8 @@
   "material.old_code": "លេខកូដសម្ភារៈចាស់",
   "material.grade": "ថ្នាក់សម្ភារៈ",
 
+  "moisture.standard": "ស្តង់ដារសំណើម",
+  "moisture.actual": "កម្រិតសំណើមជាក់ស្តែង",
   "thickness.spec": "ស្តង់ដារកម្រាស់",
   "thickness.actual": "កម្រាស់ពិតប្រាកដ",
 
@@ -214,6 +217,17 @@
 "defect_reason.pulled_thread": "សរសៃលេចចេញ",
 "defect_reason.other": "ផ្សេងៗ",
 "defect_reason.raised_bump": "ស្នាមមូលលេចឡើង",
-"defect_reason.scratch": "ស្នាមកោស"
-
+"defect_reason.scratch": "ស្នាមកោស",
+  "qc.qty_limit_exceeded": "⚠️ ការព្រមាន៖ លើសដែនកំណត់ 1%។\nបរិមាណត្រួតពិនិត្យសរុបបន្ទាប់ពីរក្សាទុកគឺ {{total}}\nលើសដែនកំណត់ដែលអនុញ្ញាត {{max}} (RM_po_qty {{po}} + 1%)។\nលើសចំនួន {{over}}។",
+  "qc.qty_limit_cancel": "បោះបង់ មិនរក្សាទុក",
+  "qc.qty_limit_confirm": "ខ្ញុំបានយល់ហើយ បន្តរក្សាទុក",
+  "factory": "រោងចក្រ",
+  "prelogin.type": "ឃ្លាំង",
+  "defect_reason.clear": "សម្អាតជម្រើស",
+  "defect_reason.cancel": "បោះបង់",
+  "defect_reason.apply": "អនុវត្ត",
+  "qc.poc_limit_title": "⚠️ លើសកម្រិតបរិមាណ POC",
+  "qc.poc_limit_message": "បរិមាណសរុបនៃ RID ដែលកំពុងប្រើប្រាស់នឹងលើសបរិមាណ POC ច្រើនជាង 1%។\n\nPOC: {{poc}}\nបរិមាណអតិបរមាដែលអនុញ្ញាត: {{max}}\nបរិមាណដែលបានរក្សាទុកក្នុង RID ដែលកំពុងប្រើប្រាស់: {{saved}}\nបរិមាណលើស្លាកបច្ចុប្បន្ន: {{current}}\nបរិមាណសរុបបន្ទាប់ពីរក្សាទុក: {{total}}\n\nតើអ្នកនៅតែចង់រក្សាទុកឬទេ?",
+  "qc.poc_limit_save": "នៅតែរក្សាទុក",
+  "qc.poc_limit_cancel": "បោះបង់"
 }

@@ -246,6 +246,17 @@ function getApiBaseUrlByFactory(factory) {
 
 
 function bindInput(req, key, value) {
+  if (key === 'send_date') {
+    const day = String(value ?? '').trim();
+    const date = day ? new Date(day + 'T00:00:00.000Z') : null;
+    if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000-') ||
+        Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== day)) {
+      throw new Error('Invalid send_date (YYYY-MM-DD)');
+    }
+    req.input(key, sql.Date, date);
+    return;
+  }
+
   // null / undefined
   if (value === undefined || value === null || value === '') {
     if (key.endsWith('_qty')) {
@@ -770,7 +781,7 @@ ipcMain.handle('kb:saveInspection', async (e, input) => {
       'updated','user_code_updated','user_name_updated','RI_ischanged',
       'RI_no','RI_shippingway','RI_note',
       'RI_mat_code','RI_mat_name','RI_mat_ename',
-      'RI_vend_code','RI_vend_name','RI_custbrand_id','RI_brand_name','RI_date',
+      'RI_vend_code','RI_vend_name','RI_custbrand_id','RI_brand_name','RI_date','send_date',
       'RI_thickness_spec','RI_thickness_actual','RI_hardness_spec','RI_hardness_actual',
       'RI_A_qty','RI_B_qty','RI_C_qty','RI_D_qty','RI_E_qty','RI_F_qty','RI_R_qty',
       'RI_rejectcolor_qty','RI_rejectcolor_reason','RI_rejectgrading_reason','RI_rejectgrading_qty',
@@ -779,7 +790,8 @@ ipcMain.handle('kb:saveInspection', async (e, input) => {
       'ERP_po_no','ERP_tc_code',
       'RI_remark','RI_remark_sign','is_aql',
       'RI_manager_sign','RI_storekeeper_sign','RI_inspector_sign',
-      'RI_brand_code', 'RM_type', 'category'
+      'RI_brand_code', 'RM_type', 'category',
+      'RI_moistureStandard', 'RI_moistureActual'
     ];
 
     const data = {};
@@ -945,6 +957,10 @@ ipcMain.handle('get-inspection-detail', async (event, riNo) => {
             `);
 
         const inspection = inspectionResult.recordset[0];
+        // Send a calendar date to all warehouse forms without local time conversion.
+        if (inspection?.send_date instanceof Date) {
+            inspection.send_date = inspection.send_date.toISOString().slice(0, 10);
+        }
 
         // ===== 2. HISTORY RECORD =====
         const recordsResult = await pool.request()
@@ -2171,25 +2187,28 @@ const companyCode = getCompanyCodeByFactory(factory);
 SELECT *
 FROM OPENQUERY([DV_SERVER_ERP], '
     SELECT 
+        a.po_no,
         e.mat_codeone,
         e.mat_fullname,
         e.mat_fullename,
-        f.custbrand_id,
-        g.brand_code,
-        g.brand_name,
+        CASE WHEN g.brand_name IS NULL THEN hg.custbrand_id ELSE g.custbrand_id END AS custbrand_id,
+        CASE WHEN g.brand_name IS NULL THEN hg.brand_code ELSE g.brand_code END AS brand_code,
+        ISNULL(g.brand_name, hg.brand_name) AS brand_name,
         j.vend_code,
         ISNULL(j.vend_simplename, '''') AS vend_name,
         REPLACE(k.referdetails_name, ''by '', '''') AS shippingway,
         MAX(m.mat_oldcode) AS mat_oldcode
     FROM wuerp_vnrd.dbo.ta_purchasedet a
-    LEFT JOIN wuerp_vnrd.dbo.ta_purchasemst b
+    INNER JOIN wuerp_vnrd.dbo.ta_purchasemst b
         ON b.po_no = a.po_no AND b.isactive = ''Y''
     LEFT JOIN wuerp_vnrd.dbo.ta_materialmast e
         ON e.mat_code = a.mat_code AND e.isactive = ''Y''
-    LEFT JOIN wuerp_vnrd.dbo.ta_materialbrand f
-        ON f.mat_code = e.mat_code AND f.isactive = ''Y''
     LEFT JOIN wuerp_vnrd.dbo.ta_brand g
-        ON g.custbrand_id = f.custbrand_id AND g.isactive = ''Y''
+      ON g.custbrand_id = a.custbrand_id AND g.isactive = ''Y''
+    LEFT JOIN wuerp_vnrd.dbo.ta_manufacturmst h
+      ON h.mo_no = a.mo_no AND h.isactive = ''Y''
+    LEFT JOIN wuerp_vnrd.dbo.ta_brand hg
+      ON hg.custbrand_id = h.custbrand_id AND hg.isactive = ''Y''
     INNER JOIN wuerp_vnrd.dbo.ta_vendmast j
         ON b.vend_code = j.vend_code AND j.isactive = ''Y''
     LEFT JOIN wuerp_vnrd.dbo.ta_fieldreference k
@@ -2204,12 +2223,13 @@ FROM OPENQUERY([DV_SERVER_ERP], '
     WHERE a.isactive = ''Y''
       AND a.po_no IN (''${poFormatted}'')
     GROUP BY
+        a.po_no,
         e.mat_codeone,
         e.mat_fullname,
         e.mat_fullename,
-        f.custbrand_id,
-        g.brand_code,
-        g.brand_name,
+        CASE WHEN g.brand_name IS NULL THEN hg.custbrand_id ELSE g.custbrand_id END,
+        CASE WHEN g.brand_name IS NULL THEN hg.brand_code ELSE g.brand_code END,
+        ISNULL(g.brand_name, hg.brand_name),
         j.vend_code,
         j.vend_simplename,
         k.referdetails_name
@@ -2262,13 +2282,14 @@ async function getSearchPoSoleRows(poNo) {
 SELECT *
 FROM OPENQUERY([DV_SERVER_ERP], '
   SELECT 
+    a.po_no,
     a.pod_templink,
     e.mat_codeone,
     e.mat_fullname,
     e.mat_fullename,
-    f.custbrand_id,
-    g.brand_code,
-    g.brand_name,
+    CASE WHEN g.brand_name IS NULL THEN hg.custbrand_id ELSE g.custbrand_id END AS custbrand_id,
+    CASE WHEN g.brand_name IS NULL THEN hg.brand_code ELSE g.brand_code END AS brand_code,
+    ISNULL(g.brand_name, hg.brand_name) AS brand_name,
     j.vend_code,
     ISNULL(j.vend_simplename, '''') AS vend_name,
     REPLACE(k.referdetails_name, ''by '', '''') AS shippingway,
@@ -2319,14 +2340,16 @@ FROM OPENQUERY([DV_SERVER_ERP], '
   LEFT JOIN wuerp_vnrd.dbo.ta_purchasesizerun asize
     ON asize.pod_templink = a.pod_templink
    AND asize.isactive = ''Y''
-  LEFT JOIN wuerp_vnrd.dbo.ta_purchasemst b
+  INNER JOIN wuerp_vnrd.dbo.ta_purchasemst b
     ON b.po_no = a.po_no AND b.isactive = ''Y''
   LEFT JOIN wuerp_vnrd.dbo.ta_materialmast e
     ON e.mat_code = a.mat_code AND e.isactive = ''Y''
-  LEFT JOIN wuerp_vnrd.dbo.ta_materialbrand f
-    ON f.mat_code = e.mat_code AND f.isactive = ''Y''
   LEFT JOIN wuerp_vnrd.dbo.ta_brand g
-    ON g.custbrand_id = f.custbrand_id AND g.isactive = ''Y''
+    ON g.custbrand_id = a.custbrand_id AND g.isactive = ''Y''
+  LEFT JOIN wuerp_vnrd.dbo.ta_manufacturmst h
+    ON h.mo_no = a.mo_no AND h.isactive = ''Y''
+  LEFT JOIN wuerp_vnrd.dbo.ta_brand hg
+    ON hg.custbrand_id = h.custbrand_id AND hg.isactive = ''Y''
   INNER JOIN wuerp_vnrd.dbo.ta_vendmast j
     ON b.vend_code = j.vend_code AND j.isactive = ''Y''
   LEFT JOIN wuerp_vnrd.dbo.ta_fieldreference k
@@ -2341,8 +2364,11 @@ FROM OPENQUERY([DV_SERVER_ERP], '
   WHERE a.isactive = ''Y''
     AND a.po_no IN (${poIn})
   GROUP BY
+    a.po_no,
     a.pod_templink, e.mat_codeone, e.mat_fullname, e.mat_fullename,
-    f.custbrand_id, g.brand_code, g.brand_name,
+    CASE WHEN g.brand_name IS NULL THEN hg.custbrand_id ELSE g.custbrand_id END,
+    CASE WHEN g.brand_name IS NULL THEN hg.brand_code ELSE g.brand_code END,
+    ISNULL(g.brand_name, hg.brand_name),
     j.vend_code, j.vend_simplename, k.referdetails_name,
     asize.size_numcode01, asize.size_qty01,
     asize.size_numcode02, asize.size_qty02,

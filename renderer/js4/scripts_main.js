@@ -1082,7 +1082,7 @@ async function loadInspectionDetail(ri_no) {
       let val = detail.inspection[key] ?? "";
 
       if (input.type === "date") {
-        input.value = convertDateString(val);
+        input.value = key === "send_date" ? (val || "") : convertDateString(val);
         input.dispatchEvent(new Event("change", { bubbles: true }));
         return;
       }
@@ -1383,15 +1383,52 @@ function renderSidebarTable(data) {
 
   
 
-  if (!data.length) {
+ if (!data.length) {
     tbody.innerHTML = `
-      <tr>
-        <td colspan="9" class="text-center p-2 text-gray-500">
-          Không có dữ liệu
+    <tr>
+        <td colspan="9" class="sidebar-empty-cell">
+            <div class="sidebar-empty">
+<svg viewBox="0 0 180 145" width="140"
+     xmlns="http://www.w3.org/2000/svg">
+
+    <ellipse cx="90" cy="132" rx="59" ry="7"
+             fill="#94a3b8" opacity=".15"/>
+
+    <rect x="39" y="13" width="80" height="106"
+          rx="9" fill="#edf4ff"
+          stroke="#9bbce5" stroke-width="2"/>
+
+    <rect x="51" y="26" width="54" height="8"
+          rx="4" fill="#91b5e0"/>
+
+    <path d="M52 48H104 M52 61H104
+             M52 74H91 M52 87H77"
+          stroke="#c1d4ec" stroke-width="5"
+          stroke-linecap="round"/>
+
+    <circle cx="115" cy="88" r="30"
+            fill="#f8fbff"
+            stroke="#4285d4" stroke-width="5"/>
+
+    <path d="M137 110L155 128"
+          stroke="#4285d4" stroke-width="10"
+          stroke-linecap="round"/>
+
+    <!-- Dấu X: Không tìm thấy -->
+    <path d="M105 78L125 98 M125 78L105 98"
+          stroke="#ef5350" stroke-width="5"
+          stroke-linecap="round"/>
+
+    <path d="M22 42v10 M17 47h10
+             M144 25v12 M138 31h12"
+          stroke="#a8c3e8" stroke-width="2"
+          stroke-linecap="round"/>
+</svg>
+            </div>
         </td>
-      </tr>`;
+    </tr>`;
     return;
-  }
+}
 
   tbody.innerHTML = data.map(row => {
 

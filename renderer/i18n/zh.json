@@ -9,6 +9,7 @@
   "inspection.number": "验货单号",
   "container.number": "货柜单",
   "purchase.order": "采购单",
+  "send.date": "送测日期",
   "delivery.date": "交货日期",
   "transportation.method": "运输方式",
   "inspection.notes": "验货备注",
@@ -18,6 +19,8 @@
   "material.old_code": "旧料号",
   "material.grade": "材料等级",
 
+  "moisture.standard": "标准含水率",
+  "moisture.actual": "实际含水率",
   "thickness.spec": "厚度标准",
   "thickness.actual": "实际厚度",
 
@@ -217,6 +220,15 @@
 "defect_reason.pulled_thread": "抽丝",
 "defect_reason.other": "其他",
 "defect_reason.raised_bump": "鸡眼凸起",
-"defect_reason.scratch": "刮伤"
-  
+"defect_reason.scratch": "刮伤",
+  "app.titleOn": "皮料入庫品檢",
+  "factory": "工廠",
+  "prelogin.type": "倉庫",
+  "defect_reason.clear": "清除",
+  "defect_reason.cancel": "取消",
+  "defect_reason.apply": "套用",
+  "qc.poc_limit_title": "⚠️ 超出 POC 数量限制",
+  "qc.poc_limit_message": "有效 RID 的总数量将超过 POC 数量的 101%（允许超出 1%）。\n\nPOC: {{poc}}\n允许的最大数量: {{max}}\n有效 RID 已保存数量: {{saved}}\n当前标签数量: {{current}}\n保存后总数量: {{total}}\n\n是否仍要保存？",
+  "qc.poc_limit_save": "仍然保存",
+  "qc.poc_limit_cancel": "取消"
 }

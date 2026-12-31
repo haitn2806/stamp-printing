@@ -9,6 +9,7 @@
   "inspection.number": "Mã phiếu kiểm tra",
   "container.number": "Mã container",
   "purchase.order": "Mã mua hàng",
+  "send.date": "Ngày gửi kiểm nghiệm",
   "delivery.date": "Ngày giao hàng",
   "transportation.method": "Vận chuyển",
   "inspection.notes": "Ghi chú kiểm tra",
@@ -18,6 +19,8 @@
   "material.old_code": "Mã vật liệu cũ",
   "material.grade": "Xếp loại vật liệu",
 
+  "moisture.standard": "Độ ẩm tiêu chuẩn",
+  "moisture.actual": "Độ ẩm thực tế",
   "thickness.spec": "Độ dày tiêu chuẩn",
   "thickness.actual": "Độ dày thực tế",
 
@@ -219,8 +222,9 @@
 "defect_reason.pulled_thread": "Rút sợi",
 "defect_reason.other": "Khác",
 "defect_reason.raised_bump": "Mụn",
-"defect_reason.scratch": "Xước"
-
-
+"defect_reason.scratch": "Xước",
+  "qc.poc_limit_title": "⚠️ Vượt số lượng POC",
+  "qc.poc_limit_message": "Tổng số lượng trên các RID đang hoạt động sẽ vượt số lượng POC hơn 1%.\n\nPOC: {{poc}}\nĐược phép tối đa: {{max}}\nĐã lưu trong các RID đang hoạt động: {{saved}}\nTem hiện tại: {{current}}\nTổng sau khi lưu: {{total}}\n\nBạn vẫn muốn lưu không?",
+  "qc.poc_limit_save": "Vẫn lưu",
+  "qc.poc_limit_cancel": "Hủy"
 }
-  

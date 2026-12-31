@@ -1,16 +1,15 @@
 (() => {
 
-// Category: main.js lọc A/B/C/D tương ứng iwha/iwhb/iwhc/iwhd.
 let categoryLoadSequence = 0;
-let categorySelectedValue = '';
 
-async function loadInspectionCategories(rmType, selectedValue = '') {
+
+async function loadInspectionCategories(rmType, selectedValue = '', inferCategory = true) {
   const select = document.getElementById('category-select');
   if (!select) return;
   const sequence = ++categoryLoadSequence;
   const type = String(rmType || '').trim().toUpperCase();
-  categorySelectedValue = String(selectedValue ?? '');
-  const wantedValue = categorySelectedValue;
+  delete select.dataset.autoCategory;
+  const wantedValue = String(selectedValue ?? '');
   // Giữ mã đã lưu kể cả khi truy vấn danh mục gặp lỗi.
   select.replaceChildren(new Option('--', ''));
   if (wantedValue) {
@@ -19,6 +18,7 @@ async function loadInspectionCategories(rmType, selectedValue = '') {
   }
   if (!['A', 'B', 'C', 'D'].includes(type)) {
     select.disabled = false;
+    select.removeAttribute('aria-busy');
     return;
   }
   select.disabled = true;
@@ -35,12 +35,17 @@ async function loadInspectionCategories(rmType, selectedValue = '') {
     select.replaceChildren(new Option('--', ''));
     rows.forEach(row => {
       if (row?.value == null || String(row.value).trim() === '') return;
-      select.add(new Option(row.label || String(row.value), String(row.value)));
+      const option = new Option(row.label || String(row.value), String(row.value));
+      // Keep the English label for matching even when the visible label is Vietnamese.
+      option.dataset.labelEn = row.labelEn || (/^en(?:-|$)/i.test(lang) ? row.label : '') || '';
+      select.add(option);
     });
     if (wantedValue && !Array.from(select.options).some(o => o.value === wantedValue)) {
       select.add(new Option(wantedValue, wantedValue));
     }
     select.value = wantedValue;
+    syncMoistureStandard();
+    if (inferCategory) autoSelectInspectionCategory();
   } catch (error) {
     if (sequence !== categoryLoadSequence) return;
     console.error('[Category]', error);
@@ -53,17 +58,85 @@ async function loadInspectionCategories(rmType, selectedValue = '') {
   }
 }
 
+function normalizeCategoryMatchText(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim();
+}
+
+function autoSelectInspectionCategory(materialEnglishName) {
+  const select = document.getElementById('category-select');
+  const materialName = materialEnglishName ?? document.getElementById('RI_mat_ename')?.value ?? '';
+  syncMoistureStandard();
+  // Keep a saved or manually selected category unchanged.
+  if (!select || (select.value && select.value !== select.dataset.autoCategory)) return '';
+  const apply = value => {
+    if (select.value !== value) {
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (value) select.dataset.autoCategory = value;
+    else delete select.dataset.autoCategory;
+    return value;
+  };
+  if (!materialName.trim()) return apply('');
+
+  const normalizedName = normalizeCategoryMatchText(materialName);
+  const materialTokens = new Set(normalizedName.split(/\s+/).filter(Boolean));
+
+  // Business rule: SOFTEE materials map to Suede.
+  if (materialTokens.has('SOFTEE')) {
+    const suedeOption = Array.from(select.options).find(option => {
+      if (!option.value) return false;
+      const searchable = normalizeCategoryMatchText(`${option.dataset.labelEn || ''} ${option.value}`);
+      return searchable.split(/\s+/).includes('SUEDE');
+    });
+    if (suedeOption) {
+      return apply(suedeOption.value);
+    }
+  }
+
+  const ignoredWords = new Set(['A', 'AN', 'THE', 'FOR', 'OF', 'AND', 'MATERIAL', 'MATERIALS', 'ETC']);
+  let bestOption = null;
+  let bestScore = 0;
+  for (const option of select.options) {
+    if (!option.value) continue;
+    const englishLabel = option.dataset.labelEn ||
+      option.value.replace(/^IWH[A-D]?_/i, '').replace(/_/g, ' ');
+    const phrase = normalizeCategoryMatchText(englishLabel);
+    const categoryTokens = phrase
+      .split(/\s+/).filter(token => token && !ignoredWords.has(token));
+    if (!categoryTokens.length) continue;
+    const matchedCount = categoryTokens.filter(token => materialTokens.has(token)).length;
+    if (!matchedCount) continue;
+    // Prefer a complete phrase over a match on individual words.
+    const score = (` ${normalizedName} `.includes(` ${phrase} `) ? 2 + phrase.length : 0) + matchedCount / categoryTokens.length + (matchedCount === categoryTokens.length ? 0.35 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestOption = option;
+    }
+  }
+  if (bestOption && bestScore >= 0.45) {
+    return apply(bestOption.value);
+  }
+  return apply('');
+}
+
 function initInspectionCategoryDropdown() {
   const typeInput = document.getElementById('rm-type-field');
   const select = document.getElementById('category-select');
   if (!typeInput || !select || select.dataset.categoryBound === '1') return;
   select.dataset.categoryBound = '1';
-  select.addEventListener('change', () => { categorySelectedValue = select.value; });
+  select.addEventListener('change', syncMoistureStandard);
+  select.addEventListener('change', () => { delete select.dataset.autoCategory; });
   typeInput.addEventListener('change', () => {
     void loadInspectionCategories(typeInput.value, '');
   });
   document.getElementById('lang-select')?.addEventListener('change', () => {
-    void loadInspectionCategories(typeInput.value, categorySelectedValue);
+    void loadInspectionCategories(typeInput.value, select.dataset.autoCategory ? '' : select.value);
   });
   return loadInspectionCategories(typeInput.value, select.value);
 }
@@ -1032,7 +1105,7 @@ setRIButtonsEnabled(true);
       || document.getElementById('rm-type-field')?.value;
     const rmTypeField = document.getElementById('rm-type-field');
     if (rmTypeField) rmTypeField.value = savedRmType || '';
-    await loadInspectionCategories(savedRmType, data.inspection.category ?? '');
+    await loadInspectionCategories(savedRmType, data.inspection.category ?? '', false);
     if (loadSequence !== inspectionDetailLoadSequence) return;
 
 const cbFix = document.querySelector('input[type="checkbox"][name="RI_ischanged"]');
@@ -1060,7 +1133,7 @@ setRidTotalQty(totalRidQty);
       // ✅ 1) Checkbox: chỉ xử lý nếu input hiện tại là checkbox
       // ✅ 2) Date input: convert format DB -> YYYY-MM-DD
       if (input.type === "date") {
-        input.value = convertDateString(val);
+        input.value = key === "send_date" ? (val || "") : convertDateString(val);
         input.dispatchEvent(new Event("change", { bubbles: true }));
         return;
       }
@@ -1097,10 +1170,10 @@ if (data.inspection?.RI_mat_oldcode) {
   if (oldcode1) oldcode1.value = data.inspection.RI_mat_oldcode;
 }
 
-if (data.inspection?.RI_mat_fullename) {
-  const en = document.getElementById("mat_fullename");
-  if (en) en.value = data.inspection.RI_mat_fullename;
-}
+const englishField = document.getElementById('RI_mat_ename');
+    if (englishField) englishField.value = data.inspection.RI_mat_ename || data.inspection.RI_mat_fullename || '';
+    autoSelectInspectionCategory();
+    restoreInspectionMoisture(data.inspection);
 
 const vendSelect = document.getElementById('vend_code_select');
 const vendNameInput = document.getElementById('vend_name_input');
@@ -1228,15 +1301,52 @@ function renderSidebarTable(data) {
   const tbody = document.getElementById('sidebar-inspection-table');
   if (!tbody) return;
 
-  if (!data.length) {
+ if (!data.length) {
     tbody.innerHTML = `
-      <tr>
-        <td colspan="9" class="text-center p-2 text-gray-500">
-          Không có dữ liệu
+    <tr>
+        <td colspan="9" class="sidebar-empty-cell">
+            <div class="sidebar-empty">
+<svg viewBox="0 0 180 145" width="140"
+     xmlns="http://www.w3.org/2000/svg">
+
+    <ellipse cx="90" cy="132" rx="59" ry="7"
+             fill="#94a3b8" opacity=".15"/>
+
+    <rect x="39" y="13" width="80" height="106"
+          rx="9" fill="#edf4ff"
+          stroke="#9bbce5" stroke-width="2"/>
+
+    <rect x="51" y="26" width="54" height="8"
+          rx="4" fill="#91b5e0"/>
+
+    <path d="M52 48H104 M52 61H104
+             M52 74H91 M52 87H77"
+          stroke="#c1d4ec" stroke-width="5"
+          stroke-linecap="round"/>
+
+    <circle cx="115" cy="88" r="30"
+            fill="#f8fbff"
+            stroke="#4285d4" stroke-width="5"/>
+
+    <path d="M137 110L155 128"
+          stroke="#4285d4" stroke-width="10"
+          stroke-linecap="round"/>
+
+    <!-- Dấu X: Không tìm thấy -->
+    <path d="M105 78L125 98 M125 78L105 98"
+          stroke="#ef5350" stroke-width="5"
+          stroke-linecap="round"/>
+
+    <path d="M22 42v10 M17 47h10
+             M144 25v12 M138 31h12"
+          stroke="#a8c3e8" stroke-width="2"
+          stroke-linecap="round"/>
+</svg>
+            </div>
         </td>
-      </tr>`;
+    </tr>`;
     return;
-  }
+}
 
     tbody.innerHTML = data.map(row => {
       const poQty = Number(row.RM_po_qty || 0);
@@ -1596,6 +1706,7 @@ async function submitInspectionForm(e) {
   });
 
   // 2️⃣ collect payload
+  autoSelectInspectionCategory();
   const fd = new FormData(form);
   const payload = Object.fromEntries(fd.entries());
   if (categorySelect) payload.category = categorySelect.value || null;
@@ -1842,9 +1953,10 @@ function resetFullMaterialFields() {
   }
 
   const matFull = document.getElementById('mat_fullname');
-  const matE = document.getElementById('mat_fullename');
+  const matE = document.getElementById('RI_mat_ename');
   if (matFull) matFull.value = "";
   if (matE) matE.value = "";
+  autoSelectInspectionCategory();
 
   const oldCodeEl = document.getElementById('mat_oldcode');
   if (oldCodeEl) oldCodeEl.value = "";
@@ -2045,6 +2157,7 @@ async function updateMaterialNamesAndVendor() {
 
   if (matFull) matFull.value = item.mat_fullname || '';
   if (matE) matE.value = item.mat_fullename || '';
+  autoSelectInspectionCategory();
   if (custBrand) custBrand.value = item.custbrand_id || '';
   if (brandCode) brandCode.value = item.brand_code || '';
   if (oldCode) oldCode.value = item.mat_oldcode || '';
@@ -2153,7 +2266,8 @@ function fillMaterialFields() {
   const item = filtered[0] || {};
 
   document.getElementById('mat_fullname') && (document.getElementById('mat_fullname').value = item.mat_fullname || '');
-  document.getElementById('mat_fullename') && (document.getElementById('mat_fullename').value = item.mat_fullename || '');
+  document.getElementById('RI_mat_ename') && (document.getElementById('RI_mat_ename').value = item.mat_fullename || '');
+  autoSelectInspectionCategory();
   document.getElementById('RI_custbrand_id') && (document.getElementById('RI_custbrand_id').value = item.custbrand_id || '');
   document.getElementById('mat_oldcode') && (document.getElementById('mat_oldcode').value = item.mat_oldcode || '');
 
@@ -2288,8 +2402,9 @@ async function fetchPOInfo() {
     document.getElementById('mat_fullname') &&
       (document.getElementById('mat_fullname').value = '');
 
-    document.getElementById('mat_fullename') &&
-      (document.getElementById('mat_fullename').value = '');
+    document.getElementById('RI_mat_ename') &&
+      (document.getElementById('RI_mat_ename').value = '');
+    autoSelectInspectionCategory();
 
     document.getElementById('vend_name_input') &&
       (document.getElementById('vend_name_input').value = '');

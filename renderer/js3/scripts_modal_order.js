@@ -734,17 +734,16 @@ if (pocQty > 0) {
 
   if (totalAfterSave > maxAllowed) {
     const ok = await confirmBox({
-      title: "⚠️ Vượt số lượng POC",
-      message:
-        `Tổng RID_qty active sẽ vượt quá POC cho phép 1%.\n\n` +
-        `POC: ${pocQty.toFixed(2)}\n` +
-        `Được phép tối đa: ${maxAllowed.toFixed(2)}\n` +
-        `Đã lưu trong RID active: ${existingTotal.toFixed(2)}\n` +
-        `Tem hiện tại: ${currentLabelQty.toFixed(2)}\n` +
-        `Tổng sau khi lưu: ${totalAfterSave.toFixed(2)}\n\n` +
-        `Bạn có muốn vẫn lưu không?`,
-      okText: "Vẫn lưu",
-      cancelText: "Hủy",
+      title: ti("qc.poc_limit_title"),
+      message: ti("qc.poc_limit_message", {
+        poc: pocQty.toFixed(2),
+        max: maxAllowed.toFixed(2),
+        saved: existingTotal.toFixed(2),
+        current: currentLabelQty.toFixed(2),
+        total: totalAfterSave.toFixed(2),
+      }),
+      okText: ti("qc.poc_limit_save"),
+      cancelText: ti("qc.poc_limit_cancel"),
       danger: true,
     });
 

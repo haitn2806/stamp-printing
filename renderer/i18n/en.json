@@ -9,6 +9,7 @@
   "inspection.number": "Inspection Number",
   "container.number": "Container Number",
   "purchase.order": "Purchase Order",
+  "send.date": "Date Sent for Testing",
   "delivery.date": "Delivery Date",
   "transportation.method": "Method",
   "inspection.notes": "Inspection Notes",
@@ -18,6 +19,8 @@
   "material.old_code": "Material Old Code",
   "material.grade": "Material Grade",
 
+  "moisture.standard": "Standard Moisture Content",
+  "moisture.actual": "Actual Moisture Content",
   "thickness.spec": "Thickness Specification",
   "thickness.actual": "Actual Thickness",
 
@@ -222,5 +225,9 @@
 "defect_reason.pulled_thread": "Drawing out silk threads",
 "defect_reason.other": "Other",
 "defect_reason.raised_bump": "Raised corn",
-"defect_reason.scratch": "Scratches"
+"defect_reason.scratch": "Scratches",
+  "qc.poc_limit_title": "⚠️ POC quantity exceeded",
+  "qc.poc_limit_message": "The total quantity on active RIDs will exceed the POC quantity by more than 1%.\n\nPOC: {{poc}}\nMaximum allowed: {{max}}\nAlready saved on active RIDs: {{saved}}\nCurrent label: {{current}}\nTotal after saving: {{total}}\n\nSave anyway?",
+  "qc.poc_limit_save": "Save anyway",
+  "qc.poc_limit_cancel": "Cancel"
 }

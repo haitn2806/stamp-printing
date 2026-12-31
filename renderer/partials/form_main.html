@@ -2343,6 +2343,16 @@ class="select-ui"                >
                 <input type="hidden" name="RI_vend_name" id="vend_name_input" />
               </div>
 
+              <div class="md:col-span-2 xl:col-span-2" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:end">
+              <div>
+                <label for="send_date" class="mb-1.5 block text-sm font-medium text-gray-700" data-i18n="send.date"
+                  >Date Sent for Testing</label
+                >
+                <input
+                  type="date" max="9999-12-31"
+                  name="send_date"
+                  id="send_date"
+ class="mt-1 h-11 w-full rounded-xl border border-slate-300 px-4 focus:border-sky-500 focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 bg-white">              </div>
               <div>
                 <label class="mb-1.5 block text-sm font-medium text-gray-700" data-i18n="delivery.date"
                   >Delivery Date</label
@@ -2352,6 +2362,7 @@ class="select-ui"                >
                   name="RI_date"
                   id="RI_date"
  class="mt-1 h-11 w-full rounded-xl border border-slate-300 px-4 focus:border-sky-500 focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 bg-white">              </div>
+              </div>
 
               <div>
                 <label class="mb-1.5 block text-sm font-medium text-gray-700"  data-i18n="transportation.method"
@@ -2370,7 +2381,7 @@ class="select-ui"                >
                 </select>
               </div>
 
-              <div class="xl:col-span-2">
+              <div class="xl:col-span-1">
                 <label class="mb-1.5 block text-sm font-medium text-gray-700" data-i18n="inspection.notes"
                   >Inspection Notes</label
                 >
@@ -2479,6 +2490,16 @@ class="select-ui"                >
                   name="RI_hardness_actual"
                   class="mt-1 h-11 w-full rounded-xl border border-slate-300 px-4 focus:border-sky-500 focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 bg-white"
                 />
+              </div>
+              <div>
+                <label for="RI_moistureStandard" class="mb-1.5 block text-sm font-medium text-gray-700" data-i18n="moisture.standard">Standard Moisture Content</label>
+                <input type="text" id="RI_moistureStandard" name="RI_moistureStandard" readonly
+                  class="mt-1 h-11 w-full rounded-xl border border-slate-300 px-4 focus:border-sky-500 focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 bg-gray-50" />
+              </div>
+              <div>
+                <label for="RI_moistureActual" class="mb-1.5 block text-sm font-medium text-gray-700" data-i18n="moisture.actual">Actual Moisture Content</label>
+                <input type="text" id="RI_moistureActual" name="RI_moistureActual" maxlength="50" autocomplete="off"
+                  class="mt-1 h-11 w-full rounded-xl border border-slate-300 px-4 focus:border-sky-500 focus:ring-2 focus:ring-sky-500 outline-none text-slate-800 bg-white" />
               </div>
             </div>
           </div>
